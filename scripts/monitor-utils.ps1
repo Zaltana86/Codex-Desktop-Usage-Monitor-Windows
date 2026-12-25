@@ -872,7 +872,7 @@ function Get-CodexUsageBlockedLaunchMessage([object[]]$Processes) {
   if (@($Processes | Where-Object State -eq 'starting').Count -gt 0) {
     return "Codex 进程正在启动，但尚未发现可用的监视端口。请等待启动完成后重试；若从原生入口启动，请正常退出后使用监视器快捷方式。`n$details"
   }
-  return "检测到 Codex 窗口或后台进程，但没有可用的监视端口，无法在不中断会话的情况下补加端口。关闭窗口不一定会退出后台进程，请先正常退出 Codex，再点击 Codex Usage Monitor 快捷方式。`n$details`n脚本未自动结束任何 Codex 进程。"
+  return "检测到 Codex 窗口或后台进程，但没有可用的监视端口，无法在不中断会话的情况下补加端口。关闭窗口不一定会退出后台进程，请先正常退出 Codex，再点击 Codex Token Monitor 快捷方式。`n$details`n脚本未自动结束任何 Codex 进程。"
 }
 
 function Get-CodexUsageProcessCdpCandidates {
@@ -1123,9 +1123,9 @@ function Remove-CodexUsageExpiredLogs($PreviousState) {
 # Only fresh installs in the standard version directory get a receipt.
 # An existing or manually modified installation is not an automatic cleanup target.
 function Write-CodexUsageInstallReceipt([string]$Directory, [string[]]$Files) {
-  $standard = Join-Path $env:LOCALAPPDATA "Programs\CodexUsageMonitor\$CodexUsageVersion"
+  $standard = Join-Path $env:LOCALAPPDATA "Programs\CodexTokenMonitor\$CodexUsageVersion"
   if ($Directory -ne $standard -or -not (Test-CodexUsagePlainDirectory $Directory)) { return }
-  $receipts = Join-Path $CodexUsageStateRoot 'updates'
+  $receipts = Join-Path $CodexUsageStateRoot 'token-monitor-updates'
   New-Item -ItemType Directory -Path $receipts -Force | Out-Null
   if (-not (Test-CodexUsagePlainDirectory $receipts)) { return }
   $hashes = @{}
@@ -1169,8 +1169,8 @@ function Remove-CodexUsagePristineVersion($Directory, $Receipt) {
 }
 
 function Remove-CodexUsageSupersededVersions([string]$PreviousVersion) {
-  $base = Join-Path $env:LOCALAPPDATA 'Programs\CodexUsageMonitor'
-  $receipts = Join-Path $CodexUsageStateRoot 'updates'
+  $base = Join-Path $env:LOCALAPPDATA 'Programs\CodexTokenMonitor'
+  $receipts = Join-Path $CodexUsageStateRoot 'token-monitor-updates'
   if ($CodexUsageRoot -ne (Join-Path $base $CodexUsageVersion) -or
       $PreviousVersion -notmatch '^\d+\.\d+\.\d+$' -or [version]$PreviousVersion -ge [version]$CodexUsageVersion -or
       -not (Test-CodexUsagePlainDirectory $receipts) -or -not (Test-CodexUsagePlainDirectory $CodexUsageRoot)) { return }
@@ -1195,7 +1195,7 @@ function Remove-CodexUsageSupersededVersions([string]$PreviousVersion) {
 }
 
 function Complete-CodexUsagePendingUpdate([string]$InjectorPath) {
-  $updatePath = Join-Path $CodexUsageStateRoot 'update-state.json'
+  $updatePath = Join-Path $CodexUsageStateRoot 'token-monitor-update-state.json'
   if (-not (Test-Path -LiteralPath $updatePath -PathType Leaf)) { return }
   $temporary = "$updatePath.$PID.tmp"
   try {

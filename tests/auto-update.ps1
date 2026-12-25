@@ -6,10 +6,10 @@ $root = Split-Path -Parent $PSScriptRoot
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) "codex-auto-update-validation-$PID"
 $originalLocalAppData = $env:LOCALAPPDATA
 
-function New-TestArchive([string]$Version, [string]$Destination) {
+function New-TestArchive([string]$Version, [string]$Destination, [string]$Product = 'codex-token-monitor-windows') {
   $staging = Join-Path $testRoot 'staging'
   Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
-  $package = Join-Path $staging "codex-usage-monitor-windows-$Version"
+  $package = Join-Path $staging "$Product-$Version"
   foreach ($relative in @('config', 'scripts')) { New-Item -ItemType Directory -Force -Path (Join-Path $package $relative) | Out-Null }
   Set-Content -LiteralPath (Join-Path $package 'VERSION') -Value $Version -Encoding ascii
   Set-Content -LiteralPath (Join-Path $package 'install.ps1') -Value "Write-Host 'fixture'" -Encoding utf8BOM
@@ -22,11 +22,24 @@ function New-TestArchive([string]$Version, [string]$Destination) {
 try {
   New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
   $env:LOCALAPPDATA = Join-Path $testRoot 'local'
+  $stateRoot = Join-Path $env:LOCALAPPDATA 'CodexUsageMonitor'
+  New-Item -ItemType Directory -Force -Path $stateRoot | Out-Null
+  $upstreamState = Join-Path $stateRoot 'update-state.json'
+  Set-Content -LiteralPath $upstreamState -Value 'unchanged'
   $archivePath = Join-Path $testRoot 'valid.zip'
   New-TestArchive '9.8.7' $archivePath
   $digest = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
   & (Join-Path $root 'scripts\auto-update.ps1') -ArchivePath $archivePath -ExpectedSha256 $digest -Version '9.8.7' -ValidateOnly
   if (Test-Path -LiteralPath $archivePath) { throw 'Validated update archive was not cleaned up.' }
+
+  $otherArchive = Join-Path $testRoot 'upstream.zip'
+  New-TestArchive '9.8.7' $otherArchive 'codex-usage-monitor-windows'
+  $otherDigest = (Get-FileHash -LiteralPath $otherArchive -Algorithm SHA256).Hash
+  $rejected = $false
+  try {
+    & (Join-Path $root 'scripts\auto-update.ps1') -ArchivePath $otherArchive -ExpectedSha256 $otherDigest -Version '9.8.7' -ValidateOnly
+  } catch { $rejected = $_.Exception.Message -match 'Unsafe update archive path' }
+  if (-not $rejected) { throw 'The upstream package root must not be accepted by the fork.' }
 
   # The launcher supports machines without PowerShell 7. Validate a real ZIP
   # with the actual Windows PowerShell runtime, not a mocked installer script.
@@ -47,7 +60,7 @@ try {
     & (Join-Path $root 'scripts\auto-update.ps1') -ArchivePath $badArchivePath -ExpectedSha256 ('0' * 64) -Version '9.8.7' -ValidateOnly
   } catch { $rejected = $_.Exception.Message -match 'SHA-256' }
   if (-not $rejected) { throw 'A mismatched update SHA-256 was not rejected.' }
-  $failedUpdate = Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'CodexUsageMonitor\update-state.json') -Raw | ConvertFrom-Json
+  $failedUpdate = Get-Content -LiteralPath (Join-Path $stateRoot 'token-monitor-update-state.json') -Raw | ConvertFrom-Json
   if ($failedUpdate.status -ne 'error' -or $failedUpdate.currentVersion -eq '9.8.7' -or $failedUpdate.latestVersion -ne '9.8.7') {
     throw 'Failed automatic update did not persist an error status.'
   }
@@ -59,7 +72,7 @@ try {
   $unsafeZip = $null
   try {
     $unsafeZip = [IO.Compression.ZipArchive]::new($unsafeStream, [IO.Compression.ZipArchiveMode]::Update, $false)
-    $unsafeEntry = $unsafeZip.CreateEntry('codex-usage-monitor-windows-9.8.7/scripts/payload.ps1:stream')
+    $unsafeEntry = $unsafeZip.CreateEntry('codex-token-monitor-windows-9.8.7/scripts/payload.ps1:stream')
     $unsafeWriter = [IO.StreamWriter]::new($unsafeEntry.Open())
     try { $unsafeWriter.Write('fixture') } finally { $unsafeWriter.Dispose() }
   } finally {
@@ -77,7 +90,6 @@ try {
   $installRoot = Join-Path $testRoot 'installed with spaces'
   $runtimeRoot = Join-Path $installRoot '9.8.7\scripts'
   New-Item -ItemType Directory -Force -Path $runtimeRoot | Out-Null
-  $stateRoot = Join-Path $env:LOCALAPPDATA 'CodexUsageMonitor'
   $runtimeScript = @'
 param([int]$Port,[switch]$Replace)
 if ($Port -ne 9345 -or -not $Replace) { throw 'Incorrect restart arguments.' }
@@ -98,7 +110,7 @@ if ($runtime.startupPhase -eq 'ready') { $runtime.startupVerifiedAt = (Get-Date)
         & (Join-Path $root 'scripts\auto-update.ps1') -ArchivePath $archivePath -ExpectedSha256 $digest -Version '9.8.7' -Port 9345 -InstallRoot $installRoot -ShortcutDirectory $testRoot
         if ($phase -eq 'error') { throw 'Fixture failure was ignored.' }
       } catch { if ($phase -ne 'error' -or $_.Exception.Message -ne 'Fixture startup failure.') { throw } }
-      $update = Get-Content -LiteralPath (Join-Path $stateRoot 'update-state.json') -Raw | ConvertFrom-Json
+      $update = Get-Content -LiteralPath (Join-Path $stateRoot 'token-monitor-update-state.json') -Raw | ConvertFrom-Json
       $expectedStatus = if ($phase -eq 'ready') { 'installed' } else { $phase }
       if ($update.status -ne $expectedStatus -or $update.installedVersion -ne '9.8.7') { throw "Incorrect update status after $phase." }
       if (($update.currentVersion -eq '9.8.7') -ne ($phase -eq 'ready')) { throw "Incorrect active version after $phase." }
@@ -107,10 +119,10 @@ if ($runtime.startupPhase -eq 'ready') { $runtime.startupVerifiedAt = (Get-Date)
           . (Join-Path $root 'scripts\monitor-utils.ps1')
           $CodexUsageVersion = '9.8.7'
           Complete-CodexUsagePendingUpdate (Join-Path $root 'scripts\injector.mjs')
-          $unrelated = Get-Content -LiteralPath (Join-Path $stateRoot 'update-state.json') -Raw | ConvertFrom-Json
+          $unrelated = Get-Content -LiteralPath (Join-Path $stateRoot 'token-monitor-update-state.json') -Raw | ConvertFrom-Json
           if ($unrelated.status -ne 'waiting-ui') { throw 'Unrelated installation promoted the update.' }
           Complete-CodexUsagePendingUpdate (Join-Path $runtimeRoot 'injector.mjs')
-          $promoted = Get-Content -LiteralPath (Join-Path $stateRoot 'update-state.json') -Raw | ConvertFrom-Json
+          $promoted = Get-Content -LiteralPath (Join-Path $stateRoot 'token-monitor-update-state.json') -Raw | ConvertFrom-Json
           if ($promoted.status -ne 'installed' -or $promoted.currentVersion -ne $CodexUsageVersion) { throw 'Verified startup did not promote the pending update.' }
         }
       }
@@ -118,7 +130,11 @@ if ($runtime.startupPhase -eq 'ready') { $runtime.startupVerifiedAt = (Get-Date)
   } finally { $env:CODEX_USAGE_TEST_STARTUP = $originalFixturePhase }
   & {
     . (Join-Path $root 'scripts\monitor-utils.ps1')
-    $base = Join-Path $env:LOCALAPPDATA 'Programs\CodexUsageMonitor'
+    $base = Join-Path $env:LOCALAPPDATA 'Programs\CodexTokenMonitor'
+    $upstreamInstall = Join-Path $env:LOCALAPPDATA 'Programs\CodexUsageMonitor\1.0.1'
+    $upstreamReceipt = Join-Path $CodexUsageStateRoot 'updates\installed-1.0.1.json'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $upstreamReceipt) -Force | Out-Null
+    Set-Content -LiteralPath $upstreamReceipt -Value 'unchanged'
     $files = @('VERSION','config/package-files.json','scripts/injector.mjs')
     foreach ($n in 1..10) {
       $CodexUsageVersion = "1.0.$n"
@@ -128,6 +144,8 @@ if ($runtime.startupPhase -eq 'ready') { $runtime.startupVerifiedAt = (Get-Date)
       $CodexUsageRoot = $dir
       if ($n -ne 2) { Write-CodexUsageInstallReceipt $dir $files }
     }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $upstreamInstall) -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $base '1.0.1') -Destination $upstreamInstall -Recurse
     Set-Content -LiteralPath (Join-Path $base '1.0.3\scripts\injector.mjs') -Value 'local edit'
     Set-Content -LiteralPath (Join-Path $base '1.0.4\custom.local.json') -Value '{}'
     New-Item -Path (Join-Path $base '1.0.5\empty-user-folder') -ItemType Directory | Out-Null
@@ -136,7 +154,7 @@ if ($runtime.startupPhase -eq 'ready') { $runtime.startupVerifiedAt = (Get-Date)
     [IO.Directory]::Delete($link)
     New-Item -Path $link -ItemType Junction -Target (Join-Path $base '1.0.10\scripts') | Out-Null
     function Get-CimInstance { [pscustomobject]@{CommandLine = "node $base\1.0.7\scripts\injector.mjs --watch"} }
-    $updatePath = Join-Path $CodexUsageStateRoot 'update-state.json'
+    $updatePath = Join-Path $CodexUsageStateRoot 'token-monitor-update-state.json'
     $injector = Join-Path $CodexUsageRoot 'scripts\injector.mjs'
     Write-CodexUsageState @{startupPhase='ready';startupVerifiedAt='verified';injectorPath=$injector}
     try {
@@ -150,6 +168,11 @@ if ($runtime.startupPhase -eq 'ready') { $runtime.startupVerifiedAt = (Get-Date)
         }
       }
     } finally { [IO.Directory]::Delete($link) }
+    if ((Get-Content -LiteralPath $upstreamState) -ne 'unchanged' -or
+        (Get-Content -LiteralPath $upstreamReceipt) -ne 'unchanged' -or
+        -not (Test-Path -LiteralPath (Join-Path $upstreamInstall 'scripts\injector.mjs'))) {
+      throw 'Updating the fork changed the original project installation or update data.'
+    }
 
     $logs = foreach ($id in 1..5) {
       $log = Join-Path $CodexUsageStateRoot "injector-$id-20260101000000000-error.log"

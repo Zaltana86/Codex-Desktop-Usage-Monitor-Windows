@@ -21,4 +21,4 @@ Remove-Item -LiteralPath $CodexUsageStatePath -Force -ErrorAction SilentlyContin
 if (Test-Path -LiteralPath $CodexUsageStateRoot -PathType Container) {
   Get-ChildItem -LiteralPath $CodexUsageStateRoot -File -Filter 'injector-*.log' | Remove-Item -Force -ErrorAction SilentlyContinue
 }
-Write-Host 'Codex 用量监视器已停止并从当前 renderer 移除。'
+Write-Host 'Codex Token Monitor已停止并从当前 renderer 移除。'

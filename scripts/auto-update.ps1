@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256,
   [Parameter(Mandatory = $true)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
   [ValidateRange(1024, 65535)][int]$Port = 9335,
-  [string]$InstallRoot = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\CodexUsageMonitor'),
+  [string]$InstallRoot = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\CodexTokenMonitor'),
   [string]$ShortcutDirectory = [Environment]::GetFolderPath('Desktop'),
   [switch]$ValidateOnly
 )
@@ -13,9 +13,9 @@ $ErrorActionPreference = 'Stop'
 $ArchivePath = [IO.Path]::GetFullPath($ArchivePath)
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $stateRoot = Join-Path $env:LOCALAPPDATA 'CodexUsageMonitor'
-$statePath = Join-Path $stateRoot 'update-state.json'
-$extractRoot = Join-Path $stateRoot "updates\extract-$PID"
-$expectedRootName = "codex-usage-monitor-windows-$Version"
+$statePath = Join-Path $stateRoot 'token-monitor-update-state.json'
+$extractRoot = Join-Path $stateRoot "token-monitor-updates\extract-$PID"
+$expectedRootName = "codex-token-monitor-windows-$Version"
 $utf8 = [Text.UTF8Encoding]::new($false)
 $currentVersion = (Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION') -Raw).Trim()
 $installedVersion = $null

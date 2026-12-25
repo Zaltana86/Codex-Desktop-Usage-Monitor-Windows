@@ -17,7 +17,7 @@ if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'dist' }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 
-$releaseName = "codex-usage-monitor-windows-$version"
+$releaseName = "codex-token-monitor-windows-$version"
 $archivePath = Join-Path $OutputDirectory "$releaseName.zip"
 $temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) "codex-usage-monitor-build-$PID"
 $packageRoot = Join-Path $temporaryRoot $releaseName

@@ -2,7 +2,7 @@
 param(
   [ValidateRange(1024, 65535)]
   [int]$Port = 9335,
-  [string]$InstallRoot = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\CodexUsageMonitor'),
+  [string]$InstallRoot = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\CodexTokenMonitor'),
   [string]$ShortcutDirectory = [Environment]::GetFolderPath('Desktop'),
   [switch]$SkipShortcut,
   [switch]$NonInteractive
@@ -106,9 +106,9 @@ if ($freshInstall) {
   try { Write-CodexUsageInstallReceipt $installDirectory $files }
   catch { Write-Verbose "Skipping optional install receipt: $($_.Exception.Message)" }
 }
-Write-Host "Codex Usage Monitor $version installed to: $installDirectory"
+Write-Host "Codex Token Monitor $version installed to: $installDirectory"
 if ($SkipShortcut) {
   Write-Host 'Shortcut creation was skipped.'
 } else {
-  Write-Host 'Exit the current Codex session normally, then start Codex from the desktop shortcut: Codex Usage Monitor'
+  Write-Host 'Exit the current Codex session normally, then start Codex from the desktop shortcut: Codex Token Monitor'
 }

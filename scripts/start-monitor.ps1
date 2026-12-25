@@ -56,7 +56,7 @@ if (-not $activePort) {
   $activePort = Wait-CodexUsagePendingCdpPort
 }
 if (-not $activePort) {
-  if (-not $LaunchCodex) { throw '没有找到带 CDP 的 Codex。请先使用“Codex Usage Monitor”快捷方式启动 Codex。' }
+  if (-not $LaunchCodex) { throw '没有找到带 CDP 的 Codex。请先使用“Codex Token Monitor”快捷方式启动 Codex。' }
   $desktops = @(Get-CodexUsageDesktopProcesses)
   if ($desktops.Count -gt 0) {
     throw (Get-CodexUsageBlockedLaunchMessage $desktops)
@@ -86,7 +86,7 @@ if (-not $Replace) {
       Complete-CodexUsagePendingUpdate $currentInjectorPath
       Stop-CodexUsagePreviousInjectors $owned $candidate.ProcessId $true
       Remove-CodexUsageExpiredLogs $state
-      Write-Host "Codex 用量监视器已在端口 $Port 运行（PID $($candidate.ProcessId)）。"
+      Write-Host "Codex Token Monitor 已在端口 $Port 运行（PID $($candidate.ProcessId)）。"
       return
     }
     Write-Host "监视器后台正在等待 Codex 界面就绪（端口 $Port，PID $($candidate.ProcessId)）；已复用等待中的后台，不重复启动。"
@@ -150,7 +150,7 @@ if (-not $verified) {
 }
 Complete-CodexUsagePendingUpdate $currentInjectorPath
 Remove-CodexUsageExpiredLogs $state
-Write-Host "Codex 用量监视器已启动：端口 $Port，PID $($daemon.Id)。"
+Write-Host "Codex Token Monitor 已启动：端口 $Port，PID $($daemon.Id)。"
 } finally {
   if ($mutexAcquired) { try { $mutex.ReleaseMutex() } catch {} }
   $mutex.Dispose()

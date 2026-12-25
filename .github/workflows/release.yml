@@ -2,43 +2,96 @@ name: Build Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: token-monitor-releases
+  cancel-in-progress: false
 
 jobs:
-  release:
+  build:
+    if: github.repository == 'Zaltana86/Codex-Desktop-Usage-Monitor-Windows'
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          node-version: 22
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
           cache: npm
-
-      - name: Install test dependencies
-        run: npm ci
-
-      - name: Test and build runtime package
+      - name: Validate tagged source, version and release notes
         shell: pwsh
-        run: .\scripts\build-release.ps1
-
-      - name: Create GitHub Release and upload package
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw 'The tagged commit must be on main.' }
+          node scripts/release-version.mjs check $env:GITHUB_REF_NAME
+      - run: npm ci
+      - name: Test, build and verify the Windows installer archive
         shell: pwsh
+        run: |
+          ./scripts/build-release.ps1
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $archive = "./dist/codex-token-monitor-windows-$version.zip"
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          # The updater cleans up its input, even during validation.
+          $probe = Join-Path $env:RUNNER_TEMP "validate-$version.zip"
+          Copy-Item -LiteralPath $archive -Destination $probe
+          ./scripts/auto-update.ps1 -ValidateOnly -ArchivePath $probe -Version $version -ExpectedSha256 $hash -Port 9335
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $hash) { throw 'Release archive changed.' }
+          Copy-Item -LiteralPath ./description.md -Destination ./dist/description.md
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-files
+          path: |
+            dist/codex-token-monitor-windows-*.zip
+            dist/description.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-files
+      - name: Verify the draft before publishing
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          $archive = Get-ChildItem .\dist\codex-usage-monitor-windows-*.zip -File | Select-Object -First 1
-          if (-not $archive) { throw 'Runtime package was not created.' }
-          $releaseTags = @(gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName | ConvertFrom-Json | ForEach-Object { $_.tagName })
-          if ($releaseTags -contains $tag) {
-            gh release upload $tag $archive.FullName --repo $env:GITHUB_REPOSITORY --clobber
-          } else {
-            gh release create $tag $archive.FullName --repo $env:GITHUB_REPOSITORY --title "Codex Desktop Usage Monitor for Windows $tag" --generate-notes --verify-tag
-          }
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          zip="codex-token-monitor-windows-$version.zip"
+          test -s "$zip"
+          grep -q '[^[:space:]]' description.md
+          tags=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fqx "$tag" <<<"$tags"; then
+            echo "Refusing to overwrite an existing release or draft for $tag" >&2
+            exit 1
+          fi
+          latest=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' | sort -V | tail -1)
+          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$tag" | sort -V | tail -1)" != "$tag" ]]; then
+            echo "Refusing to downgrade the latest release" >&2
+            exit 1
+          fi
+          gh release create "$tag" "$zip" --draft --verify-tag --title "Codex Token Monitor $tag" --notes-file description.md
+          id=$(gh release view "$tag" --json databaseId --jq '.databaseId')
+          digest="sha256:$(sha256sum "$zip" | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg digest "$digest" --arg zip "$zip" --arg tag "$tag" --rawfile notes description.md '
+            def normalized: gsub("\r"; "") | sub("\\s+$"; "");
+            .draft and (.tag_name == $tag) and ((.body | normalized) == ($notes | normalized)) and
+            (.assets | length == 1) and .assets[0].name == $zip and .assets[0].state == "uploaded" and .assets[0].digest == $digest'
+          gh release edit "$tag" --draft=false --latest
+          gh api "repos/$GH_REPO/releases/$id" --jq '.html_url' >> "$GITHUB_STEP_SUMMARY"

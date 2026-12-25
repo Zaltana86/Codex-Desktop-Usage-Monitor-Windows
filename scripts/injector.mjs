@@ -6,7 +6,7 @@ import { CombinedUsageClient } from "./usage-client.mjs";
 import { dashboardSnapshot, disposeDashboard } from "./dashboard-stats.mjs";
 import { createUiSettingsStore, MAX_UI_SETTINGS_BYTES, mergeUiSettingsEdit } from "./ui-settings.mjs";
 import { createPricingStore } from "./pricing-settings.mjs";
-import { createAutoUpdater } from "./auto-updater.mjs";
+import { createAutoUpdater, isInstalledMonitor } from "./auto-updater.mjs";
 import { createDesktopRecovery } from "./desktop-recovery.mjs";
 import { AutoResumeController, createAutoResumeStateStore } from "./auto-resume.mjs";
 import { createDesktopResumeSender, resolveDesktopQueueCli } from "./desktop-request.mjs";
@@ -24,6 +24,7 @@ const usageAssets = [
   "usage-ledger.js",
   "usage-inject.js",
 ].map((name) => path.join(root, "assets", name));
+const installedMonitor = isInstalledMonitor(root);
 const HOST_ID = "codex-usage-monitor";
 const STATE_KEY = "__CODEX_USAGE_MONITOR_STATE__";
 const PERSISTED_SETTINGS_KEY = "__CODEX_USAGE_MONITOR_PERSISTED_SETTINGS__";
@@ -540,7 +541,8 @@ async function installRenderer(session, settingsStore) {
   if (settingsStore) await session.evaluate(settingsSeedExpression(settingsStore.current));
   await session.evaluate(configurationSeedExpression(await readConfigurationSummary()));
   const seed = await session.pricingStore.seed(session);
-  const result = await session.evaluate(seed + await readUsagePayload());
+  const mode = "window.__CODEX_TOKEN_MONITOR_INSTALLED__ = " + installedMonitor + ";\n";
+  const result = await session.evaluate(mode + seed + await readUsagePayload());
   if (settingsStore && !settingsStore.current) {
     const rendererSettings = await session.evaluate(readSettingsExpression());
     if (rendererSettings && !settingsStore.current) await settingsStore.save(rendererSettings);

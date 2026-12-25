@@ -1,6 +1,6 @@
 # 数据源与指标说明
 
-本文档说明 Codex Usage Monitor 各栏位的数据来源、指标口径、状态灯和本地持久化规则。安装与日常配置请先阅读 [README](../README.md)。
+本文档说明 Codex Token Monitor 各栏位的数据来源、指标口径、状态灯和本地持久化规则。安装与日常配置请先阅读 [README](../README.md)。
 
 ## 1. 数据源总览
 

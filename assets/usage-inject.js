@@ -1,7 +1,7 @@
 (() => {
   const modules = window.__CODEX_USAGE_MONITOR_MODULES__;
   if (!modules?.constants || !modules?.i18n || !modules?.placement) {
-    throw new Error("Codex Usage Monitor modules are incomplete.");
+    throw new Error("Codex Token Monitor modules are incomplete.");
   }
   const {
     VERSION, STATE_KEY, USAGE_KEY, HOST_ID, SETTINGS_KEY, PREVIOUS_SETTINGS_KEY,
@@ -2100,7 +2100,13 @@
             toggleInput.type = "checkbox";
             toggleInput.dataset.setting = setting;
             toggleInput.checked = Boolean(settings[setting]);
-            toggleInput.setAttribute("aria-label", labelText);
+            // A development window must not change the installed copy's update preference.
+            if (setting === "updateNotifications" && window.__CODEX_TOKEN_MONITOR_INSTALLED__ === false) {
+              toggleInput.disabled = true;
+              toggleInput.checked = false;
+              toggleLabel.textContent = t("updatesUnavailable");
+            }
+            toggleInput.setAttribute("aria-label", toggleLabel.textContent);
             const track = document.createElement("span");
             track.className = "usage-toggle-track";
             track.setAttribute("aria-hidden", "true");
@@ -2141,7 +2147,7 @@
           brand.className = "usage-column-brand";
           const product = document.createElement("a");
           product.className = "usage-brand-product";
-          product.textContent = `Codex Usage Monitor for Windows v${VERSION}`;
+          product.textContent = `Codex Token Monitor for Windows v${VERSION}`;
           product.rel = "noreferrer";
           product.target = "_blank";
           const credit = document.createElement("span");

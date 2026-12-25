@@ -56,7 +56,7 @@ function Confirm-DesktopReopen {
   # A timed notice only for a second, graceful restart. Cancel never closes the window.
   $choice = (New-Object -ComObject WScript.Shell).Popup(
     'Codex 更新后没有开启监视端口。请保持 Codex 在前台。点「确定」立即请求正常退出并重开，点「取消」跳过。8 秒后自动继续。如 Codex 弹出退出确认，请自行处理。',
-    8, 'Codex 用量监视器', 1 + 64 + 256 + 4096)
+    8, 'Codex Token Monitor', 1 + 64 + 256 + 4096)
   return ($choice -in @(-1, 1))
 }
 
@@ -64,7 +64,7 @@ function Confirm-DesktopReopen {
 function New-RecoveryNotice([int]$Seconds) {
   Add-Type -AssemblyName PresentationFramework
   $notice = New-Object System.Windows.Window
-  $notice.Title = 'Codex 用量监视器 · 关闭提示可取消重开'
+  $notice.Title = 'Codex Token Monitor · 关闭提示可取消重开'
   $notice.WindowStyle = 'ToolWindow'
   $notice.ResizeMode = 'NoResize'
   $notice.ShowInTaskbar = $false
@@ -79,7 +79,7 @@ function New-RecoveryNotice([int]$Seconds) {
   $body.Margin = '16'
   $body.TextWrapping = 'Wrap'
   $body.FontSize = 14
-  $body.Text = "Codex 更新后尚未连接监视栏。请在 $Seconds 秒内从 Codex 菜单或托盘选择「退出」，监视器会自动重开 Codex。如有退出确认，请自行处理。`n`n超时后可用桌面 Codex Usage Monitor 启动。"
+  $body.Text = "Codex 更新后尚未连接监视栏。请在 $Seconds 秒内从 Codex 菜单或托盘选择「退出」，监视器会自动重开 Codex。如有退出确认，请自行处理。`n`n超时后可用桌面 Codex Token Monitor 启动。"
   $notice.Content = $body
   return $notice
 }

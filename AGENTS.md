@@ -9,7 +9,7 @@ When the user asks to install this project:
 1. Confirm that the host is Windows and read `README.md` before acting.
 2. Use the checked-out repository or an extracted official Release. Do not download executables or scripts from unrelated locations.
 3. Run `pwsh -NoProfile -File .\install.ps1`. The installer checks Microsoft Store and common non-Store Codex paths first; if no executable is found, answer its path prompts instead of guessing. If PowerShell 7 is unavailable, use `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`.
-4. The installer must create a versioned copy under `%LOCALAPPDATA%\Programs\CodexUsageMonitor` and a desktop shortcut named `Codex Usage Monitor`.
+4. The installer must create a versioned copy under `%LOCALAPPDATA%\Programs\CodexTokenMonitor` and a desktop shortcut named `Codex Token Monitor`.
 5. Verify the installed version directory and shortcut. Its target must be `wscript.exe`, which launches PowerShell invisibly through `launch-codex-monitor-hidden.vbs`. Do not launch, restart, or terminate the user's current Codex session. Tell the user to exit Codex normally and then use the new shortcut.
 6. Official subscription monitoring needs no API key or additional configuration.
    For Microsoft Store installations, run the official usage CLI from the versioned user-state mirror under `%LOCALAPPDATA%\CodexUsageMonitor\runtime\codex-cli`; never execute it directly from or modify `WindowsApps`.
@@ -88,7 +88,7 @@ Do not replace the normal Codex shortcut. Do not modify `WindowsApps`, `app.asar
 - Preserve user changes and `*.local.json` files. Never commit provider secrets or personal paths.
 - Keep CDP bound to `127.0.0.1` and retain the policy that an already-running Codex instance is not forcefully restarted.
 - Preserve automatic CDP port fallback. Read the selected runtime port from `%LOCALAPPDATA%\CodexUsageMonitor\state.json` when verifying an installed monitor.
-- Automatic updates default to on for new installations. Preserve existing choices and respect the off switch. Check no more than once per 24 hours, accept only a newer non-draft/non-prerelease GitHub Release with the exact package name, require its GitHub SHA-256 digest, validate ZIP paths and size limits, and keep the current installation running on every failure. Never restart or terminate Codex as part of an update.
+- Automatic updates default to on for standard installations of Codex Token Monitor. Check only Zaltana86/Codex-Desktop-Usage-Monitor-Windows. Never auto-update a checkout or custom install directory. Preserve existing choices and respect the off switch. Check no more than once per 24 hours, accept only a newer non-draft/non-prerelease GitHub Release with the exact package name, require its GitHub SHA-256 digest, validate ZIP paths and size limits, and keep the current installation running on every failure. Never restart or terminate Codex as part of an update.
 - After code or configuration-template changes, run `pwsh -NoProfile -File .\tests\run-tests.ps1`.
 - After installer or package-manifest changes, also verify `pwsh -NoProfile -File .\install.ps1 -InstallRoot <temporary-directory> -SkipShortcut` and remove only that exact temporary directory afterward.
 - Report the installed path, shortcut path, selected mode, tests run, and any action the user still needs to take. Never claim that the monitor is visible until it has actually been launched and verified in a CDP-enabled Codex session.

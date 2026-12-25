@@ -25,7 +25,7 @@ if ($PSVersionTable.PSVersion.Major -ge 6) {
   $lockVersion = $serializer.DeserializeObject((Get-Content -LiteralPath $lockPath -Raw))['version']
 }
 $version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
-if ($package.name -ne 'codex-usage-monitor-windows') { throw 'Unexpected package name.' }
+if ($package.name -ne 'codex-token-monitor-windows') { throw 'Unexpected package name.' }
 if ($package.version -ne $version -or $lockVersion -ne $version) { throw 'VERSION, package.json, and package-lock.json must match.' }
 $rendererConstants = Get-Content -LiteralPath (Join-Path $root 'assets\usage-constants.js') -Raw
 $rendererVersionMatch = [regex]::Match($rendererConstants, 'VERSION:\s*"([^"]+)"')
@@ -75,6 +75,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Backend heartbeat verification tests failed.' 
 if ($LASTEXITCODE -ne 0) { throw 'Slow startup recovery tests failed.' }
 & $pwsh -NoLogo -NoProfile -File (Join-Path $root 'tests\desktop-recovery.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Desktop update recovery tests failed.' }
+if (-not $SkipPackageTest) {
+  & $node (Join-Path $root 'tests\release-version.test.mjs')
+  if ($LASTEXITCODE -ne 0) { throw 'Release validation tests failed.' }
+}
 foreach ($suite in 'turn-ledger', 'pricing', 'pricing-settings', 'ledger-panel') {
   & $node (Join-Path $root "tests\$suite.test.mjs")
   if ($LASTEXITCODE -ne 0) { throw "$suite tests failed." }
@@ -244,7 +248,7 @@ if ($runtimeSource -notmatch 'LOCAL_TOKEN_IDLE_SCAN_MS\s*=\s*12000' -or $runtime
 if ($runtimeSource -match '(?i)dream[ -]?skin|CODEX_DREAM|codex-dream') { throw 'Removed Dream Skin runtime compatibility is still present.' }
 if ($runtimeSource -notmatch 'runtimeVersion') { throw 'Runtime version state contract is missing.' }
 if ($runtimeSource -notmatch '--remote-debugging-address=127\.0\.0\.1') { throw 'Local CDP binding contract is missing.' }
-if ($runtimeSource -notmatch 'Codex Usage Monitor\.lnk') { throw 'English shortcut name contract is missing.' }
+if ($runtimeSource -notmatch 'Codex Token Monitor\.lnk') { throw 'English shortcut name contract is missing.' }
 if ($runtimeSource -notmatch 'launch-codex-monitor-hidden\.vbs') { throw 'Hidden launcher contract is missing.' }
 if ($runtimeSource -notmatch 'Resolve-CodexUsageRunnableCliPath') { throw 'Store Codex CLI mirroring contract is missing.' }
 if ($runtimeSource -notmatch '-ExecutionPolicy Bypass') { throw 'Hidden launcher execution-policy bypass is missing.' }
@@ -258,8 +262,9 @@ if (Test-Path -LiteralPath $githubDirectory -PathType Container) {
   $releaseWorkflowPath = Join-Path $githubDirectory 'workflows\release.yml'
   if (-not (Test-Path -LiteralPath $releaseWorkflowPath -PathType Leaf)) { throw 'Release workflow is missing from the source checkout.' }
   $releaseWorkflow = Get-Content -LiteralPath $releaseWorkflowPath -Raw -Encoding UTF8
-  foreach ($requiredReleaseText in @('gh release list', 'gh release upload', '--clobber', 'gh release create')) {
-    if ($releaseWorkflow -notmatch [regex]::Escape($requiredReleaseText)) { throw "Idempotent release workflow contract is missing: $requiredReleaseText" }
+  if ($releaseWorkflow -match '--clobber|--generate-notes') { throw 'Existing releases and the authored release notes must not be overwritten.' }
+  foreach ($requiredReleaseText in @('release-version.mjs check', 'gh release create', '--notes-file description.md', '--verify-tag', '--draft', 'gh release edit', 'sha256sum', '-ValidateOnly', 'needs: build', 'contents: read')) {
+    if ($releaseWorkflow -notmatch [regex]::Escape($requiredReleaseText)) { throw "Independent release workflow contract is missing: $requiredReleaseText" }
   }
 }
 
@@ -285,7 +290,7 @@ foreach ($requiredDataSourceText in @('official-token-counter.json', '本机实�
 }
 
 $troubleshootingGuide = Get-Content -LiteralPath (Join-Path $root 'docs\troubleshooting.md') -Raw -Encoding UTF8
-foreach ($requiredTroubleshootingText in @('state.json', '动态端口', 'launcher-error.log', '-Replace', '直接关闭杀毒软件')) {
+foreach ($requiredTroubleshootingText in @('state.json', '动态端口', 'launcher-error.log', '-Replace', '保留系统防护', 'token-monitor-update-state.json')) {
   if ($troubleshootingGuide -notmatch [regex]::Escape($requiredTroubleshootingText)) { throw "Troubleshooting guide is missing: $requiredTroubleshootingText" }
 }
 
@@ -374,6 +379,7 @@ if (-not $SkipPackageTest) {
     & (Join-Path $root 'scripts\build-release.ps1') -SkipTests -OutputDirectory $testRoot
     if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
     $archive = Get-ChildItem -LiteralPath $testRoot -Filter '*.zip' -File | Select-Object -First 1
+    if ($archive -and $archive.Name -cne "codex-token-monitor-windows-$version.zip") { throw 'Incorrect release filename.' }
     if (-not $archive) { throw 'Release archive was not created.' }
     # The dashboard demo screenshot adds documentation to the release archive.
     if ($archive.Length -gt 1200KB) { throw "Release archive is unexpectedly large: $($archive.Length) bytes." }
@@ -421,7 +427,10 @@ if (-not $SkipPackageTest) {
 
     $shortcutDirectory = Join-Path $testRoot 'desktop'
     New-Item -ItemType Directory -Force -Path $shortcutDirectory | Out-Null
-    Set-Content -LiteralPath (Join-Path $shortcutDirectory 'Codex 监视器版.lnk') -Value 'legacy' -Encoding ascii
+    $otherShortcuts = @('Codex 监视器版.lnk', 'Codex Usage Monitor.lnk', 'Codex Token Monitor（本地版）.lnk')
+    foreach ($other in $otherShortcuts) {
+      Set-Content -LiteralPath (Join-Path $shortcutDirectory $other) -Value 'legacy' -Encoding ascii
+    }
     $shortcutIconSource = Join-Path $testRoot 'shortcut-icon-source.png'
     Add-Type -AssemblyName System.Drawing
     $testIconBitmap = [Drawing.Bitmap]::new(256, 256, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -438,7 +447,7 @@ if (-not $SkipPackageTest) {
     }
     $shortcutIcon = Join-Path $testRoot 'shortcut-icon\codex-usage-monitor-v2.ico'
     & (Join-Path $root 'scripts\install-monitor-launcher.ps1') -DestinationDirectory $shortcutDirectory -IconCachePath $shortcutIcon -IconSourcePath $shortcutIconSource
-    $shortcutPath = Join-Path $shortcutDirectory 'Codex Usage Monitor.lnk'
+    $shortcutPath = Join-Path $shortcutDirectory 'Codex Token Monitor.lnk'
 
     $installedVbs = Join-Path $installedDirectory 'scripts\launch-codex-monitor-hidden.vbs'
     $fakePowerShell = Join-Path $testRoot 'fake-powershell.cmd'
@@ -483,7 +492,9 @@ if (-not $SkipPackageTest) {
     $shortcutIconLocation = ($shortcut.IconLocation -replace ',\s*-?\d+$', '').Trim('"')
     if ([IO.Path]::GetFullPath($shortcutIconLocation) -ne [IO.Path]::GetFullPath($shortcutIcon)) { throw 'Shortcut does not use the stable cached icon.' }
     if ($shortcut.IconLocation -match '(?i)[\\/]WindowsApps[\\/]') { throw 'Shortcut icon must not reference a versioned WindowsApps path.' }
-    if (Test-Path -LiteralPath (Join-Path $shortcutDirectory 'Codex 监视器版.lnk')) { throw 'Legacy shortcut was not removed.' }
+    foreach ($other in $otherShortcuts) {
+      if ((Get-Content -LiteralPath (Join-Path $shortcutDirectory $other) -Raw).Trim() -ne 'legacy') { throw 'Unrelated shortcut modified.' }
+    }
   } finally {
     if (Test-Path -LiteralPath $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
   }

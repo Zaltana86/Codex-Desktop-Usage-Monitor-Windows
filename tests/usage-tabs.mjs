@@ -64,6 +64,7 @@ window.Element.prototype.getBoundingClientRect = function () {
 };
 
 try {
+  window.__CODEX_TOKEN_MONITOR_INSTALLED__ = false;
   window.__CODEX_USAGE_MONITOR__ = { currentThreadId: thread };
   assert.equal(window.eval(payload).installed, true);
   let pricing = {
@@ -78,6 +79,10 @@ try {
   };
   const state = window.__CODEX_USAGE_MONITOR_STATE__;
   const monitor = byId("codex-usage-monitor");
+  const devUpdate = monitor.shadowRoot.querySelector('[data-setting="updateNotifications"]');
+  assert.equal(devUpdate.disabled, true);
+  assert.equal(devUpdate.checked, false);
+  assert.equal(state.getSettings().updateNotifications, true, "source mode preserves the installed user preference");
   const rows = [{ model: "test", input: 1000000, cached: 0, output: 0, reasoning: 0, requests: 1 }];
   const turnLedger = { number: 7, current: rows, total: rows, history: [{ number: 7, rows }] };
   const sampleSpeed = value => state.updateUsage({ currentThreadId: thread, sources: { session: {

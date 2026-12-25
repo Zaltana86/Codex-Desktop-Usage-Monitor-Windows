@@ -8,7 +8,9 @@ import { readFileSync } from "node:fs";
 import {
   compareVersions,
   createAutoUpdater,
+  isInstalledMonitor,
   selectReleaseAsset,
+  UPDATE_CHECK_INTERVAL_MS,
 } from "../scripts/auto-updater.mjs";
 
 assert.equal(compareVersions("2.1.3", "2.1.2"), 1);
@@ -24,10 +26,10 @@ const release = (overrides = {}) => ({
   prerelease: false,
   tag_name: "v2.1.3",
   assets: [{
-    name: "codex-usage-monitor-windows-2.1.3.zip",
+    name: "codex-token-monitor-windows-2.1.3.zip",
     size: bytes.length,
     digest: `sha256:${digest}`,
-    browser_download_url: "https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/releases/download/v2.1.3/codex-usage-monitor-windows-2.1.3.zip",
+    browser_download_url: "https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/download/v2.1.3/codex-token-monitor-windows-2.1.3.zip",
   }],
   ...overrides,
 });
@@ -35,14 +37,66 @@ const release = (overrides = {}) => ({
 assert.equal(selectReleaseAsset(release(), "2.1.2").version, "2.1.3");
 assert.equal(selectReleaseAsset(release({ draft: true }), "2.1.0"), null);
 assert.equal(selectReleaseAsset(release({ prerelease: true }), "2.1.0"), null);
+assert.equal(selectReleaseAsset(release({ draft: undefined }), "2.1.0"), null);
+assert.equal(selectReleaseAsset(release({ prerelease: undefined }), "2.1.0"), null);
 assert.equal(selectReleaseAsset(release({ tag_name: "v2.0.9" }), "2.1.0"), null);
 assert.throws(() => selectReleaseAsset(release({ assets: [{ ...release().assets[0], digest: null }] }), "2.1.0"), /SHA-256/);
 assert.throws(() => selectReleaseAsset(release({ assets: [{ ...release().assets[0], browser_download_url: "https://example.com/update.zip" }] }), "2.1.0"), /expected GitHub/);
+const expected = release().assets[0];
+assert.throws(() => selectReleaseAsset(release({ assets: [expected, expected] }), "2.1.0"), /exactly one/);
+assert.throws(() => selectReleaseAsset(release({ assets: [{ ...expected, name: "codex-usage-monitor-windows-2.1.3.zip" }] }), "2.1.0"), /exactly one/);
+for (const url of [
+  expected.browser_download_url.replace("Zaltana86", "JiaYang-BUAA"),
+  expected.browser_download_url.replace("github.com", "github.com:8443"),
+  expected.browser_download_url.replace("v2.1.3", "v2.1.4"),
+  expected.browser_download_url + "?source=other",
+]) {
+  assert.throws(() => selectReleaseAsset(release({ assets: [{ ...expected, browser_download_url: url }] }), "2.1.0"), /expected GitHub/);
+}
 
 const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "codex-auto-updater-"));
 try {
-  await fs.writeFile(path.join(temporaryRoot, "VERSION"), "2.1.0\n");
-  const statePath = path.join(temporaryRoot, "state", "update-state.json");
+  const environment = { LOCALAPPDATA: temporaryRoot };
+  const root = path.join(temporaryRoot, "Programs", "CodexTokenMonitor", "2.1.0");
+  const statePath = path.join(temporaryRoot, "CodexUsageMonitor", "token-monitor-update-state.json");
+  const upstreamState = path.join(path.dirname(statePath), "update-state.json");
+  await fs.mkdir(path.dirname(upstreamState), { recursive: true });
+  const upstreamData = JSON.stringify({ checkedAt: new Date().toISOString(), status: "installed" });
+  await fs.writeFile(upstreamState, upstreamData);
+  await fs.mkdir(root, { recursive: true });
+  const versionPath = path.join(root, "VERSION");
+  assert.equal(isInstalledMonitor(root, environment), false);
+  await fs.writeFile(versionPath, "2.1.1\n");
+  assert.equal(isInstalledMonitor(root, environment), false);
+  await fs.writeFile(versionPath, "2.1.0\n");
+  assert.equal(isInstalledMonitor(root, environment), true);
+  assert.equal(isInstalledMonitor(root, {}), false);
+  const gitMarker = path.join(root, ".git");
+  await fs.writeFile(gitMarker, "gitdir: fixture\n");
+  assert.equal(isInstalledMonitor(root, environment), false);
+  await fs.unlink(gitMarker);
+  for (const directory of [
+    path.join(temporaryRoot, "source", "2.1.0"),
+    path.join(temporaryRoot, "Programs", "CodexUsageMonitor", "2.1.0"),
+    path.join(temporaryRoot, "Programs", "CodexTokenMonitor", "v2.1.0"),
+  ]) {
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(path.join(directory, "VERSION"), "2.1.0\n");
+    assert.equal(isInstalledMonitor(directory, environment), false);
+    const settings = { current: { updateNotifications: false } };
+    let requests = 0;
+    const source = createAutoUpdater({
+      root: directory, port: 9345, environment, settingsStore: settings,
+      fetchImpl: async () => { requests++; throw new Error("Source must never check for updates."); },
+    });
+    source.start();
+    settings.current.updateNotifications = true;
+    await source.settingsChanged(settings.current);
+    assert.equal((await source.check({ force: true })).status, "disabled");
+    source.stop();
+    assert.equal(requests, 0);
+    await assert.rejects(fs.access(statePath), { code: "ENOENT" });
+  }
   const settingsStore = { current: { updateNotifications: true } };
   const calls = [];
   let spawnCall = null;
@@ -56,11 +110,10 @@ try {
     throw new Error(`Unexpected request: ${url}`);
   };
   const updater = createAutoUpdater({
-    root: temporaryRoot,
+    root, environment,
     port: 9345,
     settingsStore,
     fetchImpl,
-    statePath,
     spawnImpl: (command, args, options) => {
       spawnCall = { command, args, options };
       assert.equal(JSON.parse(readFileSync(statePath, "utf8")).status, "installing");
@@ -70,12 +123,19 @@ try {
       return child;
     },
   });
-  const result = await updater.check({ force: true });
+  await fs.writeFile(versionPath, "2.1.1\n");
+  assert.equal((await updater.check()).status, "disabled");
+  assert.equal(calls.length, 0);
+  await fs.writeFile(versionPath, "2.1.0\n");
+  const result = await updater.check();
   assert.deepEqual(result, { status: "installing", version: "2.1.3" });
   assert.equal(calls.length, 3);
+  assert.deepEqual(calls[0], { url: "https://api.github.com/repos/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/latest", redirect: "error" });
+  assert.deepEqual(calls[1], { url: expected.browser_download_url, redirect: "manual" });
+  assert.equal(await fs.readFile(upstreamState, "utf8"), upstreamData);
   assert.equal(spawnCall.options.detached, true);
   assert.equal(spawnCall.command, process.execPath);
-  assert.equal(spawnCall.args[0], path.join(temporaryRoot, "scripts", "auto-update-worker.mjs"));
+  assert.equal(spawnCall.args[0], path.join(root, "scripts", "auto-update-worker.mjs"));
   assert.equal(spawnCall.args[1], statePath);
   assert.ok(spawnCall.args.includes("2.1.3"));
   assert.ok(spawnCall.args.includes("9345"));
@@ -83,6 +143,7 @@ try {
 
   calls.length = 0;
   assert.equal((await updater.check()).status, "not-due");
+  assert.equal((await updater.check({ force: true })).status, "not-due");
   assert.equal(calls.length, 0);
 
   settingsStore.current = { updateNotifications: false };
@@ -91,43 +152,65 @@ try {
   settingsStore.current = { updateNotifications: true };
   spawnCall = null;
   const badUpdater = createAutoUpdater({
-    root: temporaryRoot,
+    root, environment,
     port: 9345,
     settingsStore,
     statePath: path.join(temporaryRoot, "bad-state.json"),
     fetchImpl: async (url) => String(url).includes("api.github.com")
       ? new Response(JSON.stringify(release()), { status: 200 })
-      : new Response(Buffer.from("tampered"), { status: 200 }),
+      : new Response(Buffer.alloc(bytes.length), { status: 200 }),
     spawnImpl: () => { throw new Error("must not spawn"); },
   });
-  const badResult = await badUpdater.check({ force: true });
+  const badResult = await badUpdater.check();
   assert.equal(badResult.status, "error");
-  assert.match(badResult.error, /size|SHA-256/);
+  assert.match(badResult.error, /SHA-256/);
   assert.equal(spawnCall, null);
 
   const launchFailureState = path.join(temporaryRoot, "launch-failure.json");
   const launchFailure = createAutoUpdater({
-    root: temporaryRoot, port: 9345, settingsStore, fetchImpl, statePath: launchFailureState,
+    root, environment, port: 9345, settingsStore, fetchImpl, statePath: launchFailureState,
     spawnImpl: () => {
       const child = new EventEmitter();
       queueMicrotask(() => child.emit("error", new Error("worker launch failed")));
       return child;
     },
   });
-  assert.equal((await launchFailure.check({ force: true })).status, "error");
+  assert.equal((await launchFailure.check()).status, "error");
   assert.match(JSON.parse(await fs.readFile(launchFailureState, "utf8")).error, /worker launch failed/);
   // The first successful mock launch retains its archive; the failed launch must not.
-  assert.equal((await fs.readdir(path.join(temporaryRoot, "state", "updates"))).length, 1);
-  assert.equal((await fs.readdir(path.join(temporaryRoot, "updates"))).length, 0);
+  assert.equal((await fs.readdir(path.join(path.dirname(statePath), "token-monitor-updates"))).length, 1);
+  assert.equal((await fs.readdir(path.join(temporaryRoot, "token-monitor-updates"))).length, 0);
 
   const fixtureUpdater = (name, fetchImpl, extra = {}) => createAutoUpdater({
-    root: temporaryRoot, port: 9345,
+    root, environment, port: 9345,
     settingsStore: { current: { updateNotifications: true } },
     statePath: path.join(temporaryRoot, `${name}.json`),
     fetchImpl,
     spawnImpl: () => { throw new Error("A rejected or cancelled update must not launch a worker."); },
     ...extra,
   });
+
+  for (const [name, location] of [
+    ["upstream", expected.browser_download_url.replace("Zaltana86", "JiaYang-BUAA")],
+    ["wrong-asset", expected.browser_download_url.replace("codex-token", "codex-usage")],
+    ["wrong-host", "https://example.org/update.zip"],
+  ]) {
+    const requests = [];
+    const redirected = fixtureUpdater(name, async url => {
+      requests.push(url);
+      return requests.length === 1 ? new Response(JSON.stringify(release())) : new Response(null, { status: 302, headers: { location } });
+    });
+    assert.equal((await redirected.check()).status, "error");
+    assert.equal(requests.length, 2, "never request an unexpected redirect or fallback");
+  }
+
+  const changedInstall = fixtureUpdater("changed-install", async url => {
+    if (url.includes("api.github.com")) return new Response(JSON.stringify(release()));
+    await fs.writeFile(versionPath, "2.1.1\n");
+    return new Response(bytes);
+  });
+  assert.match((await changedInstall.check()).error, /installation changed/);
+  await fs.writeFile(versionPath, "2.1.0\n");
 
   let timedOutBodyCancelled = false;
   const bodyTimeout = fixtureUpdater("metadata-timeout", async () => new Response(new ReadableStream({
@@ -203,36 +286,34 @@ try {
       assert.equal(workerLaunches, 0);
       if (stage.endsWith("-body")) assert.equal(bodyCancelled, true);
       assert.equal((await cancellable.check()).status, "disabled");
-      assert.equal((await fs.readdir(path.join(temporaryRoot, "updates"))).length, 0,
+      assert.equal((await fs.readdir(path.join(temporaryRoot, "token-monitor-updates"))).length, 0,
         "cancelled downloads do not retain a partial archive");
     }
   }
 
   const toggledSettings = { current: { updateNotifications: true } };
   let announceInitial;
-  let announceRetry;
   const initialStarted = new Promise(resolve => { announceInitial = resolve; });
-  const retryStarted = new Promise(resolve => { announceRetry = resolve; });
+  let time = Date.now();
   let toggleRequests = 0;
   const toggled = fixtureUpdater("quick-toggle", async () => {
     toggleRequests += 1;
     if (toggleRequests === 1) { announceInitial(); return new Promise(() => {}); }
-    announceRetry();
     return new Response(JSON.stringify(release({ tag_name: "v2.1.0" })));
-  }, { settingsStore: toggledSettings });
+  }, { settingsStore: toggledSettings, now: () => time });
   const initialCheck = toggled.check();
   await initialStarted;
   toggledSettings.current.updateNotifications = false;
   toggled.settingsChanged(toggledSettings.current);
   toggledSettings.current.updateNotifications = true;
-  toggled.settingsChanged(toggledSettings.current);
+  const reenabled = toggled.settingsChanged(toggledSettings.current);
   assert.equal((await initialCheck).status, "cancelled");
-  let retryDeadline;
-  try {
-    await Promise.race([retryStarted, new Promise((_, reject) => {
-      retryDeadline = setTimeout(() => reject(new Error("Re-enabling must retry after cancellation settles.")), 2000);
-    })]);
-  } finally { clearTimeout(retryDeadline); }
+  await reenabled;
+  assert.equal(toggleRequests, 1, "an off/on toggle must not bypass the 24-hour limit");
+  assert.equal(UPDATE_CHECK_INTERVAL_MS, 24 * 60 * 60 * 1000);
+  time += UPDATE_CHECK_INTERVAL_MS - 1;
+  assert.equal((await toggled.check()).status, "not-due");
+  time += 1;
   assert.equal((await toggled.check()).status, "up-to-date");
   assert.equal(toggleRequests, 2);
 } finally {

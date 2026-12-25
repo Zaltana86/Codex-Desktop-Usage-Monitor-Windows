@@ -52,7 +52,7 @@ if ($SelfTest) {
 function Show-CodexMonitorMessage([string]$Message, [string]$Icon = 'Information') {
   try {
     Add-Type -AssemblyName PresentationFramework
-    [void][System.Windows.MessageBox]::Show($Message, 'Codex 用量监视器', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::$Icon)
+    [void][System.Windows.MessageBox]::Show($Message, 'Codex Token Monitor', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::$Icon)
   } catch { Write-Error $Message }
 }
 

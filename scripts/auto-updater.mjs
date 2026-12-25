@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -6,10 +7,30 @@ import { spawn } from "node:child_process";
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const MAX_RELEASE_BYTES = 64 * 1024 * 1024;
 const MAX_RELEASE_METADATA_BYTES = 1024 * 1024;
-export const RELEASE_API_URL = "https://api.github.com/repos/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/releases/latest";
-const REPOSITORY_PATH = "/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows";
+const REPOSITORY_PATH = "/Zaltana86/Codex-Desktop-Usage-Monitor-Windows";
+export const RELEASE_API_URL = `https://api.github.com/repos${REPOSITORY_PATH}/releases/latest`;
 const VERSION_PATTERN = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const DIGEST_PATTERN = /^sha256:([a-f0-9]{64})$/i;
+
+// Source checkouts and custom installs share preferences with the installed
+// monitor, but only the default versioned copy may replace itself.
+export function isInstalledMonitor(root, environment = process.env) {
+  const localAppData = environment?.LOCALAPPDATA;
+  if (typeof root !== "string" || !root || typeof localAppData !== "string" || !path.isAbsolute(localAppData)) return false;
+  const resolved = path.resolve(root);
+  const version = path.basename(resolved);
+  if (!VERSION_PATTERN.test(version)) return false;
+  const suffix = path.join("Programs", "CodexTokenMonitor", version);
+  if (path.relative(path.join(localAppData, suffix), resolved)) return false;
+  try {
+    // Reject a version directory redirected to a checkout via a junction.
+    const expected = path.join(realpathSync.native(localAppData), suffix);
+    if (path.relative(expected, realpathSync.native(resolved)) || existsSync(path.join(resolved, ".git"))) return false;
+    return readFileSync(path.join(resolved, "VERSION"), "utf8").trim() === version;
+  } catch {
+    return false;
+  }
+}
 
 function withAbort(signal, operation) {
   if (signal.aborted) return Promise.reject(signal.reason);
@@ -60,11 +81,11 @@ export function compareVersions(left, right) {
 }
 
 export function selectReleaseAsset(release, currentVersion) {
-  if (!release || typeof release !== "object" || release.draft || release.prerelease) return null;
+  if (!release || typeof release !== "object" || release.draft !== false || release.prerelease !== false) return null;
   const tag = String(release.tag_name || "");
   const version = tag.replace(/^v/, "");
   if (tag !== `v${version}` || !VERSION_PATTERN.test(version) || compareVersions(version, currentVersion) <= 0) return null;
-  const name = `codex-usage-monitor-windows-${version}.zip`;
+  const name = `codex-token-monitor-windows-${version}.zip`;
   const matches = Array.isArray(release.assets) ? release.assets.filter((asset) => asset?.name === name) : [];
   if (matches.length !== 1) throw new Error("The release does not contain exactly one expected Windows package.");
   const asset = matches[0];
@@ -72,28 +93,27 @@ export function selectReleaseAsset(release, currentVersion) {
   const digestMatch = String(asset.digest || "").match(DIGEST_PATTERN);
   if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_RELEASE_BYTES) throw new Error("The release package size is invalid.");
   if (!digestMatch) throw new Error("The release package has no valid GitHub SHA-256 digest.");
-  const url = new URL(String(asset.browser_download_url || ""));
-  const expectedPath = `${REPOSITORY_PATH}/releases/download/v${version}/${name}`;
-  if (url.protocol !== "https:" || url.hostname !== "github.com" || url.pathname !== expectedPath || url.search || url.hash || url.username || url.password) {
+  const url = `https://github.com${REPOSITORY_PATH}/releases/download/v${version}/${name}`;
+  if (asset.browser_download_url !== url) {
     throw new Error("The release package URL is not the expected GitHub asset URL.");
   }
-  return { version, name, size, sha256: digestMatch[1].toLowerCase(), url: url.href };
+  return { version, name, size, sha256: digestMatch[1].toLowerCase(), url };
 }
 
-function isAllowedDownloadUrl(value, initial = false) {
+function isAllowedDownloadUrl(value, assetUrl) {
+  if (value === assetUrl) return true;
   const url = new URL(value);
-  if (url.protocol !== "https:" || url.username || url.password) return false;
-  if (url.hostname === "github.com") return url.pathname.startsWith(`${REPOSITORY_PATH}/releases/download/`);
-  if (initial) return false;
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
   return ["release-assets.githubusercontent.com", "objects.githubusercontent.com"].includes(url.hostname);
 }
 
 async function fetchReleaseAsset(fetchImpl, asset, signal) {
   let url = asset.url;
   for (let redirects = 0; redirects <= 3; redirects += 1) {
-    if (!isAllowedDownloadUrl(url, redirects === 0)) throw new Error("Release download redirected outside GitHub asset hosts.");
+    if (!isAllowedDownloadUrl(url, asset.url)) throw new Error("Unexpected GitHub release download redirect.");
     const response = await withAbort(signal, () => fetchImpl(url, {
-      headers: { Accept: "application/octet-stream", "User-Agent": "codex-usage-monitor-auto-updater" },
+      headers: { Accept: "application/octet-stream", "User-Agent": "codex-token-monitor-auto-updater" },
+      credentials: "omit",
       redirect: "manual",
       signal,
     }));
@@ -104,7 +124,7 @@ async function fetchReleaseAsset(fetchImpl, asset, signal) {
       continue;
     }
     if (!response.ok || !response.body) throw new Error(`Release download failed with HTTP ${response.status}.`);
-    if (!isAllowedDownloadUrl(response.url || url, false)) throw new Error("Release download ended outside GitHub asset hosts.");
+    if (!isAllowedDownloadUrl(response.url || url, asset.url)) throw new Error("Unexpected GitHub release download URL.");
     return response;
   }
   throw new Error("Release download returned too many redirects.");
@@ -163,11 +183,11 @@ export function createAutoUpdater({
   spawnImpl = spawn,
   now = () => Date.now(),
   environment = process.env,
-  intervalMs = UPDATE_CHECK_INTERVAL_MS,
   metadataTimeoutMs = 15000,
-  statePath = environment.LOCALAPPDATA ? path.join(environment.LOCALAPPDATA, "CodexUsageMonitor", "update-state.json") : null,
+  statePath = environment.LOCALAPPDATA ? path.join(environment.LOCALAPPDATA, "CodexUsageMonitor", "token-monitor-update-state.json") : null,
 } = {}) {
-  if (!root || !Number.isInteger(port) || !settingsStore || !statePath) throw new TypeError("Auto updater configuration is incomplete.");
+  if (!root || !Number.isInteger(port) || !settingsStore) throw new TypeError("Auto updater configuration is incomplete.");
+  const currentVersion = path.basename(path.resolve(root));
   let timer = null;
   let inFlight = null;
   let lastEnabled = Boolean(settingsStore.current?.updateNotifications);
@@ -184,12 +204,14 @@ export function createAutoUpdater({
     schemaVersion: 1,
     checkedAt: new Date(now()).toISOString(),
     status,
-    currentVersion: String((await fs.readFile(path.join(root, "VERSION"), "utf8")).trim()),
+    currentVersion,
     ...extra,
   });
 
-  const check = async ({ force = false } = {}) => {
-    if (stopped || !settingsStore.current?.updateNotifications) return { status: "disabled" };
+  const check = async () => {
+    if (stopped || !settingsStore.current?.updateNotifications || !statePath || !isInstalledMonitor(root, environment)) {
+      return { status: "disabled" };
+    }
     if (inFlight) return inFlight;
     const controller = new AbortController();
     const checkGeneration = generation;
@@ -200,10 +222,9 @@ export function createAutoUpdater({
       if (controller.signal.aborted) throw controller.signal.reason;
     };
     inFlight = (async () => {
-      const currentVersion = (await fs.readFile(path.join(root, "VERSION"), "utf8")).trim();
       const previous = await readState(statePath);
       const checkedAt = Date.parse(String(previous.checkedAt || ""));
-      if (!force && Number.isFinite(checkedAt) && checkedAt + intervalMs > now()) return { status: "not-due" };
+      if (Number.isFinite(checkedAt) && checkedAt + UPDATE_CHECK_INTERVAL_MS > now()) return { status: "not-due" };
       await writeStatus("checking");
       try {
         requireEnabled();
@@ -211,7 +232,7 @@ export function createAutoUpdater({
         let release;
         try {
           const response = await withAbort(controller.signal, () => fetchImpl(RELEASE_API_URL, {
-            headers: { Accept: "application/vnd.github+json", "User-Agent": "codex-usage-monitor-auto-updater" },
+            headers: { Accept: "application/vnd.github+json", "User-Agent": "codex-token-monitor-auto-updater" },
             credentials: "omit",
             redirect: "error",
             signal: controller.signal,
@@ -232,7 +253,7 @@ export function createAutoUpdater({
           await writeStatus("up-to-date");
           return { status: "up-to-date" };
         }
-        const updateDirectory = path.join(path.dirname(statePath), "updates");
+        const updateDirectory = path.join(path.dirname(statePath), "token-monitor-updates");
         await fs.mkdir(updateDirectory, { recursive: true });
         const archivePath = path.join(updateDirectory, `${asset.name}.${process.pid}.${now()}.download`);
         try {
@@ -245,6 +266,7 @@ export function createAutoUpdater({
             "-ArchivePath", archivePath, "-ExpectedSha256", asset.sha256, "-Version", asset.version, "-Port", String(port)];
           await writeStatus("installing", { latestVersion: asset.version });
           requireEnabled();
+          if (!isInstalledMonitor(root, environment)) throw new Error("The current installation changed during the update.");
           const worker = path.join(root, "scripts", "auto-update-worker.mjs");
           const child = spawnImpl(process.execPath, [worker, statePath, asset.version, powerShell, ...args], {
             detached: true, windowsHide: true, stdio: "ignore",
@@ -276,27 +298,27 @@ export function createAutoUpdater({
   return {
     check,
     start() {
-      if (timer) return;
+      if (timer || !isInstalledMonitor(root, environment)) return;
       stopped = false;
       check().catch(() => {});
-      timer = setInterval(() => check().catch(() => {}), Math.min(intervalMs, 60 * 60 * 1000));
+      timer = setInterval(() => check().catch(() => {}), 60 * 60 * 1000);
       timer.unref?.();
     },
     settingsChanged(value) {
       const enabled = Boolean(value?.updateNotifications);
+      const newlyEnabled = enabled && !lastEnabled;
+      lastEnabled = enabled;
       if (!enabled) cancelCheck();
-      if (enabled && !lastEnabled) {
+      if (newlyEnabled) {
         const enabledGeneration = generation;
-        // A quick off/on toggle can happen before the cancelled request has
-        // settled. Start the newly enabled check after that request releases
-        // inFlight, unless another toggle or stop has superseded it.
-        Promise.resolve(inFlight).catch(() => {}).then(() => {
+        // Wait for cancellation to settle, then respect the same 24-hour
+        // interval as startup and scheduled checks, even after a rapid toggle.
+        return Promise.resolve(inFlight).catch(() => {}).then(() => {
           if (!stopped && settingsStore.current?.updateNotifications && enabledGeneration === generation) {
-            return check({ force: true });
+            return check();
           }
         }).catch(() => {});
       }
-      lastEnabled = enabled;
     },
     stop() { stopped = true; cancelCheck(); if (timer) clearInterval(timer); timer = null; },
   };

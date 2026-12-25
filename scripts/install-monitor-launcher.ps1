@@ -2,9 +2,9 @@
 param(
   [ValidateRange(1024, 65535)]
   [int]$Port = 9335,
-  [string]$ShortcutName = 'Codex Usage Monitor.lnk',
+  [string]$ShortcutName = 'Codex Token Monitor.lnk',
   [string]$DestinationDirectory = [Environment]::GetFolderPath('Desktop'),
-  [string]$IconCachePath = (Join-Path $env:LOCALAPPDATA 'CodexUsageMonitor\codex-usage-monitor-v2.ico'),
+  [string]$IconCachePath = (Join-Path $env:LOCALAPPDATA 'CodexUsageMonitor\codex-token-monitor.ico'),
   [string]$IconSourcePath
 )
 
@@ -100,7 +100,7 @@ $shortcut = $shell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = $wscript
 $shortcut.Arguments = "`"$hiddenLauncher`" `"$pwsh`" $Port"
 $shortcut.WorkingDirectory = $root
-$shortcut.Description = '启动 Codex 并加载本机用量监视器'
+$shortcut.Description = '启动 Codex 并加载 Codex Token Monitor'
 $shortcut.IconLocation = "$iconPath,0"
 $shortcut.WindowStyle = 7
 $shortcut.Save()
@@ -121,8 +121,4 @@ namespace CodexUsageMonitorShell {
   [CodexUsageMonitorShell.ShortcutRefresh]::Notify([IO.Path]::GetFullPath($shortcutPath))
 } catch {}
 
-$legacyShortcutPath = Join-Path $DestinationDirectory 'Codex 监视器版.lnk'
-if ($legacyShortcutPath -ne $shortcutPath -and (Test-Path -LiteralPath $legacyShortcutPath -PathType Leaf)) {
-  Remove-Item -LiteralPath $legacyShortcutPath -Force
-}
 Write-Host "已创建桌面快捷方式：$shortcutPath"

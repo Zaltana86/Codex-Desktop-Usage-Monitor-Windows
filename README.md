@@ -1,8 +1,17 @@
-# Codex Token Monitor · Windows 本地增强版
+# Codex Token Monitor for Windows
 
-本分支基于 Codex Usage Monitor 3.6.0。下方 Release 下载链接指向上游原版，不包含本地改动。请保留自己的开发目录，避免用上游安装包覆盖。开发分支沿用原版的启动和更新机制。
+[![最新正式版](https://img.shields.io/github/v/release/Zaltana86/Codex-Desktop-Usage-Monitor-Windows)](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/latest)
+[![Windows CI](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/actions/workflows/ci.yml)
 
-### 查看轮次和估算费用
+在 Codex 桌面端的输入框旁查看本轮和累计 Token、子任务用量、平均输出速度与自定义费用估算。
+
+1. 需要 Windows 10/11、Codex Desktop 和 Node.js 22 以上版本。[下载最新正式版](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/latest)，选择名称以 `codex-token-monitor-windows-` 开头的 ZIP 并解压。
+2. 在解压后的项目目录运行 `pwsh -NoProfile -File .\install.ps1`。只有 Windows PowerShell 时可用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`。
+3. 正常退出 Codex，双击桌面 **Codex Token Monitor**。打开有用量记录的会话即可查看状态栏。
+
+从上游版切换需要手动安装一次。程序放在 `%LOCALAPPDATA%\Programs\CodexTokenMonitor\<版本>`，原版快捷方式和源码目录会保留。两个版本沿用同一用户数据目录，使用时请选定一个入口启动。
+
+## 查看轮次和估算费用
 
 打开有记录的会话后，输入区默认显示轮次、本轮 Token 和会话累计 Token。新用户没有预设计费渠道。启用价格后才显示本轮和累计费用。点状态栏打开面板。
 
@@ -16,20 +25,17 @@
 
 ---
 
-## Codex Usage Monitor for Windows · 上游说明
-
-[![最新正式版](https://img.shields.io/github/v/release/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows)](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/releases/latest)
-[![Windows CI](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/actions/workflows/ci.yml)
+## 订阅与其他指标
 
 **在 Codex 输入框旁查看剩余额度、重置倒计时、Token 用量和输出速度。** 长任务因额度耗尽中断时，还可以设置额度恢复后自动续跑。
 
 ![极简监视条显示会话累计 1.86 亿 Token、缓存命中率 93.6%、5 小时额度剩余 75%、距重置 4h30m、综合输出速度 42.6 tok/s 和首字延迟 1.8s](docs/images/monitor-minimal.png)
 
-图中从左到右依次是 **当前会话累计 Token、综合缓存命中率、5 小时剩余额度、距重置、综合输出速度、首字延迟**。点击监视条，按想要的顺序勾选指标即可调整。
+切换至原版状态栏后，图中从左到右依次是 **当前会话累计 Token、综合缓存命中率、5 小时剩余额度、距重置、综合输出速度、首字延迟**。点击监视条，按想要的顺序勾选指标即可调整。
 
 查看官方订阅和本机用量 **无需 API Key**。本项目是非官方项目。
 
-[让 Codex 帮我安装](#1-三步开始使用) · [下载正式版](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/releases/latest) · [更新日志](CHANGELOG.md)
+[让 Codex 帮我安装](#1-三步开始使用) · [下载正式版](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/latest) · [更新日志](CHANGELOG.md)
 
 ## 点开监视条，查看用量和速度
 
@@ -93,18 +99,18 @@
 1. 把下面这句话发给已登录的 Windows 版 Codex。
 
    ```text
-   请帮我安装 https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows 的最新正式版，按仓库 AGENTS.md 操作，验证桌面快捷方式，保留当前 Codex 会话。
+   请帮我安装 https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows 的最新正式版，按仓库 AGENTS.md 操作，验证桌面快捷方式，保留当前 Codex 会话。
    ```
 
 2. 安装完成后，正常退出 Codex。
-3. 从桌面的 **Codex Usage Monitor** 快捷方式启动。以后也用这个入口，原生图标不会启动监视器。
+3. 从桌面的 **Codex Token Monitor** 快捷方式启动。以后也用这个入口，原生图标不会启动监视器。
 
 <details>
 <summary>系统要求与手动安装</summary>
 
 支持 Windows 10/11 的 Microsoft Store 版和非 Store 版 Codex。需要 Node.js 22+，推荐 PowerShell 7。
 
-下载并解压[最新正式版](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/releases/latest)的 Windows ZIP，在解压目录运行 `pwsh -NoProfile -File .\install.ps1`，然后按上面的第 2、3 步启动。详见[安装与验证说明](AGENTS.md)。
+下载并解压[最新正式版](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/latest)的 Windows ZIP，在解压目录运行 `pwsh -NoProfile -File .\install.ps1`，然后按上面的第 2、3 步启动。详见[安装与验证说明](AGENTS.md)。
 
 监视器通过本机回环地址连接 Codex，不修改应用文件、登录信息或模型配置。遇到安全软件拦截时，请先核对下载来源和拦截记录，切勿直接关闭杀毒软件。
 
@@ -123,7 +129,7 @@
 
 首次安装默认开启 **极简模式、30 秒刷新、自动更新、用量图表和用量统计面板**。倒计时可视化、English UI 和 API 栏默认关闭。升级或重装时保留已有设置。
 
-在「官方订阅 → 设置」里可切换普通模式（最多 8 项）或极简模式（最多 14 项）。关闭「30 秒刷新」后，订阅和 API 每 60 秒刷新一次。开启自动更新后，监视器会定期检查 GitHub 正式版，校验通过后自动安装。可在同一处关闭。
+在「原版面板 → 官方订阅 → 设置」里可切换普通模式（最多 8 项）或极简模式（最多 14 项）。关闭「30 秒刷新」后，订阅和 API 每 60 秒刷新一次。标准安装版每 24 小时最多检查一次本仓库的正式 Release，校验安装包后自动安装。可在这里关闭自动更新。直接运行源码或使用自定义安装目录时，自动更新始终停用，不会更改正式版的开关。
 
 ## 3. 额度恢复续跑什么时候触发
 
@@ -148,9 +154,9 @@
 
 </details>
 
-[指标与计算方法](docs/data-sources.md) · [启动与更新排障](docs/troubleshooting.md) · [反馈问题](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/issues)
+[指标与计算方法](docs/data-sources.md) · [启动与更新排障](docs/troubleshooting.md) · [发版指南](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/blob/main/docs/releasing.md)
 
-## 贡献者
+## 上游贡献者
 
 <table>
   <tr>
@@ -191,4 +197,4 @@
 
 ---
 
-由 [+羊](https://github.com/JiaYang-BUAA) 发起和维护，[Codex](https://github.com/codex) 协作开发。运行时注入思路源自 [Fei-Away/Codex-Dream-Skin](https://github.com/Fei-Away/Codex-Dream-Skin)。[MIT License](LICENSE) · [第三方说明](NOTICE.md)
+原项目 [Codex Usage Monitor](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows) 由 [+羊](https://github.com/JiaYang-BUAA) 发起和维护，[Codex](https://github.com/codex) 协作开发。运行时注入思路源自 [Fei-Away/Codex-Dream-Skin](https://github.com/Fei-Away/Codex-Dream-Skin)。[MIT License](LICENSE) · [第三方说明](NOTICE.md)
