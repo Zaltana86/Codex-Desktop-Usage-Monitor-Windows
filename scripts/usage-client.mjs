@@ -3773,7 +3773,7 @@ export class AppServerRpc {
     });
 
     await this.request("initialize", {
-      clientInfo: { name: "codex-token-monitor", title: "Codex Token Monitor", version: "3.6.0" },
+      clientInfo: { name: "codex-token-monitor", title: "Codex Token Monitor", version: "3.7.0" },
       capabilities: { optOutNotificationMethods: [], ...(this.experimentalApi ? { experimentalApi: true } : {}) },
     });
     this.notify("initialized");
