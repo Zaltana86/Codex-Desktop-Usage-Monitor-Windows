@@ -2635,6 +2635,11 @@
     ensure,
     diagnose() { return { ...this.health }; },
     getSettings() { return loadSettings(); },
+    applyPricing(value, id, error) {
+      modules.pricingStore.apply(value, id, error);
+      if (!error) renderAll(true);
+      return true;
+    },
     applySettings(value, ack) {
       if (!value || typeof value !== "object" || Array.isArray(value)) return false;
       if (arguments.length > 1 && settingsSequence && (ack?.writer !== settingsWriter || ack.seq < settingsSequence)) return false;

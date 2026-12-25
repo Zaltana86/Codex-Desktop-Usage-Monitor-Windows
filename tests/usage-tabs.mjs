@@ -4,7 +4,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 
 const payload = (await Promise.all([
   "usage-constants.js", "usage-i18n.js", "usage-placement.js", "usage-history.js",
-  "usage-dashboard.js", "usage-pricing.js", "usage-ledger.js", "usage-inject.js",
+  "usage-dashboard.js", "usage-pricing.cjs", "usage-ledger.js", "usage-inject.js",
 ].map(name => fs.readFile(new URL("../assets/" + name, import.meta.url), "utf8")))).join("\n");
 const thread = "12345678-abcd-1234-abcd-123456789abc";
 const other = "12345678-abcd-1234-abcd-123456789def";
@@ -66,6 +66,16 @@ window.Element.prototype.getBoundingClientRect = function () {
 try {
   window.__CODEX_USAGE_MONITOR__ = { currentThreadId: thread };
   assert.equal(window.eval(payload).installed, true);
+  let pricing = {
+    rules: [{ model: "*", name: "测试渠道", input: "4", cached: "1", output: "6", reasoning: "7", active: true }],
+    fields: ["number", "turn", "turnCost", "total", "cost"],
+    enabled: true,
+  };
+  window.__CODEX_USAGE_MONITOR_MODULES__.pricingStore = {
+    read: () => pricing,
+    error: () => "",
+    async save(settings) { pricing = settings; },
+  };
   const state = window.__CODEX_USAGE_MONITOR_STATE__;
   const monitor = byId("codex-usage-monitor");
   const rows = [{ model: "test", input: 1000000, cached: 0, output: 0, reasoning: 0, requests: 1 }];
@@ -87,11 +97,13 @@ try {
   clickLabel("计费设置");
   clickLabel("Token 输出速度");
   clickLabel("保存并重算");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pricing.fields.at(-1), "speed");
   assert.match(barText(), /42\.5 tok\/s/);
   assert.doesNotMatch(barText(), /66\.5|37\.2/);
   sampleSpeed("51.0 tok/s");
   assert.match(barText(), /51\.0 tok\/s/);
-  assert.match(monitor.shadowRoot.querySelector(".usage-summary").textContent, /第 7 轮.*¥0.5200/);
+  assert.match(barText(), /第 7 轮.*¥4\.0000/);
   state.updateUsage({ currentThreadId: other });
   assert.doesNotMatch(monitor.shadowRoot.querySelector(".usage-summary").textContent, /第 7 轮/);
   assert.doesNotMatch(barText(), /51\.0 tok\/s/);

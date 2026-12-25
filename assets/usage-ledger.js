@@ -1,34 +1,17 @@
 (() => {
   const registry = window.__CODEX_USAGE_MONITOR_MODULES__;
-  const { calculate, normalize } = registry.pricing;
-  const key = "codex-token-monitor/prices-v1";
+  const { calculate, validate } = registry.pricing;
   const types = { input: "普通输入", cached: "缓存读取", output: "普通输出", reasoning: "推理输出" };
   const labels = { number: "轮次", requests: "请求", turn: "本轮", turnCost: "本轮费用", total: "累计", cost: "累计费用", hit: "缓存命中", speed: "Token 输出速度", ...types };
-  const sample = { name: "Astra 特惠", model: "*", input: "0.52", cached: "0.026", output: "2.6", reasoning: "2.6" };
-  const defaults = { profiles: [sample], fields: ["number", "turn", "turnCost", "total", "cost"], enabled: true };
-  // Multiple channels may quote the same model. Only enabled rows enter the bill.
-  function validate(rules) {
-    if (!Array.isArray(rules) || rules.length > 20) return null;
-    const clean = [];
-    for (const rule of rules) {
-      const row = normalize([rule])?.[0];
-      if (!row) return null;
-      clean.push({ ...row, active: rule.active !== false });
-    }
-    const profiles = normalize(clean.filter(row => row.active));
-    return profiles ? { rules: clean, profiles } : null;
+  const defaultFields = ["number", "turn", "turnCost", "total", "cost"];
+  function read() {
+    const raw = registry.pricingStore.read();
+    const prices = validate(raw?.rules) ?? { rules: [], profiles: [] };
+    const fields = raw?.fields ?? defaultFields;
+    // Keep the user's field order even when all price rules are temporarily disabled.
+    const visible = prices.profiles.length ? fields : fields.filter(id => id !== "turnCost" && id !== "cost");
+    return { ...prices, fields, enabled: raw?.enabled !== false, visible: visible.length ? visible : ["number", "turn", "total"] };
   }
-  const read = () => {
-    try {
-      const raw = JSON.parse(localStorage.getItem(key));
-      const prices = validate(raw?.rules ?? raw?.profiles);
-      if (prices && Array.isArray(raw.fields)) {
-        const fields = [...new Set(raw.fields.filter(id => Object.hasOwn(labels, id)))];
-        return { ...prices, enabled: raw.enabled !== false, fields: fields.length ? fields : defaults.fields };
-      }
-    } catch { /* The desktop client may disable local storage. */ }
-    return defaults;
-  };
   const money = (value, places = 6) => value == null ? "—"
     : value > 0 && value < 10 ** -places ? "<¥" + (10 ** -places).toFixed(places) : "¥" + value.toFixed(places);
   const number = value => value.toLocaleString("en-US");
@@ -116,6 +99,7 @@
   }
 
   function settings(parent, config, saved) {
+    const base = registry.pricingStore.read();
     const fields = [...config.fields];
     const enabled = element("input");
     enabled.type = "checkbox";
@@ -123,12 +107,21 @@
     const label = element("label");
     label.append(enabled, " 在输入框显示轮次和费用（关闭后显示原版指标）");
     const rows = element("div");
+    const hint = element("p");
+    function updateHint() {
+      hint.textContent = !rows.children.length
+        ? "尚未添加渠道。点「＋ 添加价格」填写单价，保存后即可查看费用。"
+        : rows.querySelector("[name=active]:checked")
+          ? "模型 ID 填 * 作为通用价，指定模型优先。每个模型可保存多条价格，仅启用一个渠道。"
+          : "没有启用的渠道，保存后将隐藏费用。勾选渠道可恢复费用估算。";
+    }
     function add(profile) {
       const row = element("div", null, "tm-row");
       const active = element("input");
       active.name = "active";
       active.type = "checkbox";
       active.checked = profile.active !== false;
+      active.onchange = updateHint;
       const label = element("label", "启用");
       label.append(active);
       row.append(label);
@@ -142,14 +135,16 @@
         field.append(input);
         row.append(field);
       }
-      row.append(button("移除", () => row.remove()));
+      row.append(button("移除", () => { row.remove(); updateHint(); }));
       rows.append(row);
     }
-    (config.rules ?? config.profiles).forEach(add);
+    config.rules.forEach(add);
+    updateHint();
     const head = element("div", null, "tm-actions");
     head.append(element("strong", "估算单价 · 元 / 百万 Token"), button("＋ 添加价格", () => {
       if (rows.children.length < 20) {
         add({});
+        updateHint();
         rows.lastChild.querySelector("[name=name]").focus();
       } else message.textContent = "最多添加 20 条价格。";
     }));
@@ -170,21 +165,42 @@
     }
     refresh();
     const actions = element("div", null, "tm-actions");
-    const message = element("p", "", "error");
+    const message = element("p", registry.pricingStore.error(), "error");
     message.setAttribute("role", "alert");
-    actions.append(button("保存并重算", () => {
-      const prices = validate(Array.from(rows.children, row =>
-        Object.fromEntries([...row.querySelectorAll("input")].map(input => [input.name, input.type === "checkbox" ? input.checked : input.value]))));
+    const draftRules = () => Array.from(rows.children, row =>
+      Object.fromEntries([...row.querySelectorAll("input")].map(input => [input.name, input.type === "checkbox" ? input.checked : input.value])));
+    const draft = () => JSON.stringify([draftRules(), fields, enabled.checked]);
+    const original = draft();
+    const submit = button("保存并重算", async () => {
+      if (base !== registry.pricingStore.read()) {
+        message.textContent = "其他窗口已更新配置，请取消并重新打开计费设置。";
+        return;
+      }
+      const prices = validate(draftRules());
       if (!prices || !fields.length) {
         message.textContent = !prices ? "请填写渠道和模型，每个模型只启用一个渠道。单价须为非负数，最多 6 位小数。" : "请至少选择一项状态栏指标。";
         return;
       }
-      try { localStorage.setItem(key, JSON.stringify({ rules: prices.rules, fields, enabled: enabled.checked })); }
-      catch { message.textContent = "无法写入本地设置，请检查客户端存储权限。"; return; }
-      saved();
-    }, "primary"), button("取消", () => saved()));
-    parent.append(head, rows, element("p", "模型 ID 填 * 作为通用价，指定模型优先。每个模型可保存多条价格，仅启用一个渠道。"),
+      const controls = parent.querySelectorAll("input, button");
+      for (const control of controls) control.disabled = true;
+      message.textContent = "";
+      submit.textContent = "正在保存…";
+      try {
+        await registry.pricingStore.save({ rules: prices.rules, fields, enabled: enabled.checked });
+      } catch (error) {
+        message.textContent = error.message || "无法保存计费设置，请稍后重试。";
+        return;
+      } finally {
+        for (const control of controls) control.disabled = false;
+        submit.textContent = "保存并重算";
+      }
+      if (actions.isConnected) saved();
+    }, "primary");
+    actions.append(submit, button("取消", () => saved()));
+    parent.append(head, rows, hint,
       element("hr"), label, element("p", "按点选顺序排列。取消后重新勾选可移到末尾。"), choices, actions, message);
+    // Refresh a pristine form on a broadcast, without discarding in-progress edits.
+    return () => base !== registry.pricingStore.read() && !submit.disabled && original === draft();
   }
   function viewFor(ledger, config) {
     const bill = rows => {
@@ -216,33 +232,41 @@
       return;
     }
     const { ledger, current, total, turn, bill } = view;
+    const priced = config.profiles.length > 0;
     if (tab === 1) {
       parent.append(element("strong", "最近 20 轮 · 含关联子 Agent"));
-      table(parent, ["轮次", "请求", ...Object.values(types), "总 Token", "估算费用"],
+      table(parent, ["轮次", "请求", ...Object.values(types), "总 Token", ...(priced ? ["估算费用"] : [])],
         ledger.history.map(entry => {
           const line = bill(entry.rows);
-          return [entry.number, line.requests, ...Object.keys(types).map(id => count(line, id)), number(line.tokens), money(line.cost)];
+          return [entry.number, line.requests, ...Object.keys(types).map(id => count(line, id)), number(line.tokens), ...(priced ? [money(line.cost)] : [])];
         }));
     } else {
       const cards = element("div", null, "tm-cards");
       for (const [title, data] of [[turn + (ledger.running ? " · 进行中" : ""), current], ["会话累计", total]]) {
         const card = element("div", title, "tm-card");
-        card.append(element("strong", money(data.cost)), element("span", number(data.tokens) + " Token · " + data.requests + " 次请求"));
+        const tokens = number(data.tokens) + " Token";
+        card.append(element("strong", priced ? money(data.cost) : tokens),
+          element("span", (priced ? tokens + " · " : "") + data.requests + " 次请求"));
         cards.append(card);
       }
       parent.append(cards);
-      table(parent, ["分类", "本轮 Token", "本轮费用", "累计 Token", "累计费用"],
-        Object.entries(types).map(([id, title]) => [title, count(current, id), money(current.fees[id]), count(total, id), money(total.fees[id])]));
+      const pair = (tokens, cost) => priced ? [tokens, cost] : [tokens];
+      const columns = [...pair("本轮 Token", "本轮费用"), ...pair("累计 Token", "累计费用")];
+      table(parent, ["分类", ...columns],
+        Object.entries(types).map(([id, title]) => [title, ...pair(count(current, id), money(current.fees[id])), ...pair(count(total, id), money(total.fees[id]))]));
       if (ledger.childTotal?.length) {
         const child = bill(ledger.childCurrent || []), all = bill(ledger.childTotal);
-        table(parent, ["已含子 Agent", "本轮 Token", "本轮费用", "累计 Token", "累计费用"],
-          [["子任务小计", number(child.tokens), money(child.cost), number(all.tokens), money(all.cost)]]);
+        table(parent, ["已含子 Agent", ...columns],
+          [["子任务小计", ...pair(number(child.tokens), money(child.cost)), ...pair(number(all.tokens), money(all.cost))]]);
       }
       parent.append(element("p", "本轮平均输出速度　" + view.values.speed));
       parent.append(element("p", "缓存命中率　 本轮 " + hit(current) + "　 ·　 累计 " + hit(total)));
     }
     if (ledger.unassigned) parent.append(element("p", "有 " + number(ledger.unassigned) + " 个子任务 Token 未匹配到有效轮次，仅计入会话累计。"));
-    if (total.incomplete) parent.append(element("p", "部分记录缺少分类，保留总量，相关分类与费用暂不显示。", "error"));
+    if (total.incomplete) parent.append(element("p", priced
+      ? "部分记录缺少分类，保留总量，相关分类与费用暂不显示。"
+      : "部分记录缺少分类，保留总量，相关分类暂不显示。", "error"));
+    if (!priced) return;
     if (total.missing.length) parent.append(element("p", "请在计费设置中补充价格：" + total.missing.join("、"), "error"));
     const rates = new Set(ledger.total.map(row => config.profiles.find(p => p.model === row.model.toLowerCase()) ?? config.profiles.find(p => p.model === "*")));
     const names = [...rates].filter(Boolean).map(p => p.name + (p.model === "*" ? "（通用价）" : ""));
@@ -285,17 +309,21 @@
       ? viewFor(ledger, config) : null;
     const panel = panels.get(host) || mount(host, redraw, config.enabled ? 0 : 3);
     const { nav, body, tab } = panel;
+    const fields = config.visible;
     const useBar = Boolean(view && config.enabled);
     host.dataset.ledgerBar = String(useBar);
-    host.dataset.ledgerStandard = String(useBar && config.fields.join() === defaults.fields.join());
-    const speedRow = useBar && config.fields.includes("speed") && config.fields.length > 3;
+    host.dataset.ledgerStandard = String(useBar && fields.join() === defaultFields.join());
+    const speedRow = useBar && fields.includes("speed") && fields.length > 3;
     host.dataset.ledgerSpeed = String(speedRow);
-    if (speedRow) host.style.setProperty("--tm-cols", String(Math.ceil(config.fields.length / 2)));
+    if (speedRow) host.style.setProperty("--tm-cols", String(Math.ceil(fields.length / 2)));
     host.dataset.ledgerOpen = String(tab !== 3);
     for (const [i, node] of [...nav.children].entries()) node.setAttribute("aria-pressed", String(tab === i));
     if (host.dataset.open === "true" && tab !== 3) {
       if (tab === 2) {
-        if (!body.children.length) settings(body, config, panel.reset);
+        if (!body.children.length || panel.refreshForm?.()) {
+          body.replaceChildren();
+          panel.refreshForm = settings(body, config, panel.reset);
+        }
       } else {
         const signature = JSON.stringify([ledger, config.profiles, tab]);
         if (signature !== panel.signature) {
@@ -307,7 +335,7 @@
         }
       }
     }
-    return useBar ? config.fields.map(id => ({
+    return useBar ? fields.map(id => ({
       source: { id: "ledger", label: "会话估算" },
       metric: { id, label: labels[id], value: view.values[id], display: view.values[id],
         ...(id === "speed" && { hint: "本轮主、子 Agent 按有效生成时长加权的平均速度" }) },

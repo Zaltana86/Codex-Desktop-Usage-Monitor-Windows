@@ -1,5 +1,4 @@
 (() => {
-  const registry = window.__CODEX_USAGE_MONITOR_MODULES__ ||= {};
   const buckets = ["input", "cached", "output", "reasoning"];
   const clean = value => typeof value === "string" ? value.trim() : "";
 
@@ -23,6 +22,26 @@
     }
     return result;
   }
+
+  // Disabled channels remain editable, but enabled channels must have unique models.
+  function validate(rules) {
+    if (!Array.isArray(rules) || rules.length > 20) return null;
+    const clean = [];
+    for (const rule of rules) {
+      const row = normalize([rule])?.[0];
+      if (!row || (rule.active !== undefined && typeof rule.active !== "boolean")) return null;
+      clean.push({ ...row, active: rule.active !== false });
+    }
+    const profiles = normalize(clean.filter(row => row.active));
+    return profiles ? { rules: clean, profiles } : null;
+  }
+
+  // Use the same rate checks in the renderer and in the Node file writer.
+  if (typeof window === "undefined") {
+    module.exports = { validate };
+    return;
+  }
+  const registry = window.__CODEX_USAGE_MONITOR_MODULES__ ||= {};
 
   // Rates are CNY per million tokens, with up to six decimal places.
   // Accumulate in 10^-12 yuan and only convert for display after aggregation.
@@ -70,5 +89,38 @@
     return { ...totals, cost: priced ? yuan(sum) : null, missing: [...missing], fees };
   }
 
-  registry.pricing = Object.freeze({ normalize, calculate });
+  registry.pricing = Object.freeze({ normalize, validate, calculate });
+
+  let { value = null, error = "" } = window.__CODEX_MONITOR_PRICING__ || {};
+  delete window.__CODEX_MONITOR_PRICING__;
+  let pending;
+  registry.pricingStore = Object.freeze({
+    read: () => value,
+    error: () => error,
+    async save(settings) {
+      if (pending) throw new Error("正在保存计费设置，请稍候。");
+      if (typeof window.__codexUsageMonitorSavePricing !== "function") {
+        throw new Error("无法连接本地监视器，请从监视器快捷方式重新启动。");
+      }
+      const id = window.crypto.randomUUID();
+      try {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("保存超时，请检查监视器是否在运行。")), 10000);
+          pending = { id, timer, resolve, reject };
+          window.__codexUsageMonitorSavePricing(JSON.stringify({ id, settings, base: value }));
+        });
+      } finally {
+        clearTimeout(pending?.timer);
+        pending = null;
+      }
+    },
+    apply(next, id, failure) {
+      if (!failure || JSON.stringify(next) !== JSON.stringify(value)) value = next;
+      if (!failure) error = "";
+      if (pending && pending.id === id) {
+        if (failure) pending.reject(new Error(failure));
+        else pending.resolve();
+      }
+    },
+  });
 })();

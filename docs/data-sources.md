@@ -248,4 +248,6 @@ API Key 接口返回 `HTTP 429` 时，该栏显示“请求受限”并保留上
 
 增强版「Token 输出速度」显示本轮生成时长加权平均值。先合并同一个 Agent 内重叠的生成区间，不同 Agent 并行时各自计时。仅使用通过原版有效时长筛选的样本，输出 Token 总和除以各 Agent 的有效生成秒数之和。无有效样本时显示横线。原版面板仍使用原有的实时综合速度。
 
-按 response_id 去重，复用主会话监视器对 token_usage_record 和 token_count 的配对逻辑。用量分类取 input_tokens 减 cached_input_tokens 作为普通输入，output_tokens 减 reasoning_output_tokens 作为普通输出，缓存和推理各算一次。只含总数的旧记录保留总量，费用标为不可估算。价格按模型匹配，以万亿分之一元为整数单位累加，再格式化为状态栏四位、面板六位小数。缺价时保留用量，避免将部分金额显示为全额。计费设置仅保存在当前客户端 localStorage 的 codex-token-monitor/prices-v1 项中，不需要 API 密钥。
+按 response_id 去重，复用主会话监视器对 token_usage_record 和 token_count 的配对逻辑。用量分类取 input_tokens 减 cached_input_tokens 作为普通输入，output_tokens 减 reasoning_output_tokens 作为普通输出，缓存和推理各算一次。只含总数的旧记录保留总量，费用标为不可估算。价格按模型匹配，以万亿分之一元为整数单位累加，再格式化为状态栏四位、面板六位小数。缺价时保留用量，避免将部分金额显示为全额。没有启用的计费规则时，面板只显示用量，不显示费用列或缺价警告。
+
+渠道、单价、启用状态及字段顺序保存在当前用户的 `%LOCALAPPDATA%\CodexUsageMonitor\pricing.json`。该文件独立于程序目录和安装包，无需 API 密钥。监视器校验输入并通过临时文件替换写入，成功后同步到已连接的窗口。首次迁移会读取旧版 localStorage 的 `codex-token-monitor/prices-v1` 项，成功写入后才清除对应旧记录。已保存的文件优先，包括主动清空的渠道列表。若文件损坏，监视器保留原文件并在计费设置中提示，修复后重启即可。
