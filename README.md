@@ -3,7 +3,11 @@
 [![最新正式版](https://img.shields.io/github/v/release/Zaltana86/Codex-Desktop-Usage-Monitor-Windows)](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/latest)
 [![Windows CI](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/actions/workflows/ci.yml)
 
-在 Codex 桌面端的输入框旁查看本轮和累计 Token、子任务用量、平均输出速度与自定义费用估算。
+在 Codex 桌面端的输入框旁查看本轮和累计 Token、子任务用量、平均输出速度与自定义费用估算。本项目是非官方项目。
+
+![v3.7.0 功能图解：从状态栏查看本轮和累计 Token、估算费用与平均输出速度，展开面板查看子 Agent 小计、轮次明细和计费设置](https://raw.githubusercontent.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/main/docs/images/token-monitor-v3.7.0.png)
+
+*图中使用模拟数据。点击输入框旁的状态栏即可展开面板。在「计费设置」中启用单价后，面板会显示估算费用。*
 
 1. 需要 Windows 10/11、Codex Desktop 和 Node.js 22 以上版本。[下载最新正式版](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/latest)，选择名称以 `codex-token-monitor-windows-` 开头的 ZIP 并解压。
 2. 在解压后的项目目录运行 `pwsh -NoProfile -File .\install.ps1`。只有 Windows PowerShell 时可用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`。
@@ -33,7 +37,7 @@
 
 切换至原版状态栏后，图中从左到右依次是 **当前会话累计 Token、综合缓存命中率、5 小时剩余额度、距重置、综合输出速度、首字延迟**。点击监视条，按想要的顺序勾选指标即可调整。
 
-查看官方订阅和本机用量 **无需 API Key**。本项目是非官方项目。
+查看官方订阅和本机用量 **无需 API Key**。
 
 [让 Codex 帮我安装](#1-三步开始使用) · [下载正式版](https://github.com/Zaltana86/Codex-Desktop-Usage-Monitor-Windows/releases/latest) · [更新日志](CHANGELOG.md)
 
