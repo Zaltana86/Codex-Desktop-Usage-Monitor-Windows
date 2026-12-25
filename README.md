@@ -1,4 +1,22 @@
-# Codex Usage Monitor for Windows
+# Codex Token Monitor · Windows 本地增强版
+
+本分支基于 Codex Usage Monitor 3.6.0。下方 Release 下载链接指向上游原版，不包含本地改动。请保留自己的开发目录，避免用上游安装包覆盖。开发分支沿用原版的启动和更新机制。
+
+### 查看轮次和估算费用
+
+打开有记录的会话后，输入区默认显示轮次、本轮 Token 和费用、会话累计 Token 和费用。窄窗口自动分两行。点状态栏打开面板。
+
+- **用量与费用** 对照本轮和累计的普通输入、缓存读取、普通输出和推理输出。缓存命中率按缓存读取占总输入的比例计算。
+- **轮次明细** 显示最近 20 轮，按新到旧排列。累计覆盖本机当前会话可读取的全部轮次。工具调用不会单独增加轮次，新请求的用量随本机日志更新。本轮和累计均含已识别的子 Agent，费用按各自模型计算后汇总。子任务小计已经包含在总额中。
+- **计费设置** 填写渠道名称、模型 ID 和四项人民币单价，点「保存并重算」。每百万 Token 的示例通用价依次为 0.52、0.026、2.6、2.6。模型 ID 为星号的通用价适用于所有未单独配置的模型。指定模型优先，忽略大小写。最多保存 20 条价格，同一模型可保留多个渠道，切换时先取消旧渠道再勾选新渠道。价格可填零，最多 6 位小数。
+- **输出速度** 在「计费设置」的字段列表中勾选「Token 输出速度」，点「保存并重算」即可把本轮平均输出速度（tok/s）固定到状态栏。将主、子 Agent 有效样本的输出 Token 总和除以各自生成秒数之和，包含推理、正文和工具调用指令，扣除等待和工具执行时间。本轮缺少有效样本时显示横线，不沿用上轮读数。
+- **排列状态栏** 在计费设置中依次勾选字段，取消后重选即可移到末尾。取消「在输入框显示轮次和费用」可恢复原版状态栏。「原版面板」保留订阅和子 Agent 等原有功能。
+
+设置保存在当前客户端本地存储，所有会话按当前启用的价格重算，不保存历史费率或读取渠道账单。估算未计阶梯价和额外倍率，缓存写入没有额外加价。未匹配价格、分类不全的费用显示为横线。详情见 [轮次统计口径](docs/data-sources.md#主会话轮次和费用)。
+
+---
+
+## Codex Usage Monitor for Windows · 上游说明
 
 [![最新正式版](https://img.shields.io/github/v/release/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows)](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/releases/latest)
 [![Windows CI](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/JiaYang-BUAA/Codex-Desktop-Usage-Monitor-Windows/actions/workflows/ci.yml)

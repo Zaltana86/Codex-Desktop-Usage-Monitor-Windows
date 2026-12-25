@@ -4,7 +4,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 
 const payload = (await Promise.all([
   "usage-constants.js", "usage-i18n.js", "usage-placement.js", "usage-history.js",
-  "usage-dashboard.js", "usage-inject.js",
+  "usage-dashboard.js", "usage-pricing.js", "usage-ledger.js", "usage-inject.js",
 ].map(name => fs.readFile(new URL("../assets/" + name, import.meta.url), "utf8")))).join("\n");
 const thread = "12345678-abcd-1234-abcd-123456789abc";
 const other = "12345678-abcd-1234-abcd-123456789def";
@@ -68,6 +68,35 @@ try {
   assert.equal(window.eval(payload).installed, true);
   const state = window.__CODEX_USAGE_MONITOR_STATE__;
   const monitor = byId("codex-usage-monitor");
+  const rows = [{ model: "test", input: 1000000, cached: 0, output: 0, reasoning: 0, requests: 1 }];
+  const turnLedger = { number: 7, current: rows, total: rows, history: [{ number: 7, rows }] };
+  const sampleSpeed = value => state.updateUsage({ currentThreadId: thread, sources: { session: {
+    id: "session", status: "ready", turnLedger: { ...turnLedger, averageSpeed: parseFloat(value) }, metrics: [
+      { id: "turnOutputSpeed", value: "30.0 tok/s", running: true, subagentActive: true,
+        speedBreakdown: { combinedRate: 66.5, subagentRate: 24, combinedActive: true } },
+      { id: "lastOutputSpeed", value: "37.2 tok/s" },
+    ],
+  } } });
+  sampleSpeed("42.5 tok/s");
+  const shadow = monitor.shadowRoot;
+  shadow.querySelector(".usage-summary").click();
+  const clickLabel = text => [...shadow.querySelectorAll(".tm button")].find(b => b.textContent === text).click();
+  const barText = () => shadow.querySelector(".usage-summary").textContent;
+  assert.equal(shadow.querySelectorAll(".tm nav button").length, 4);
+  assert.doesNotMatch(barText(), /tok\/s/);
+  clickLabel("计费设置");
+  clickLabel("Token 输出速度");
+  clickLabel("保存并重算");
+  assert.match(barText(), /42\.5 tok\/s/);
+  assert.doesNotMatch(barText(), /66\.5|37\.2/);
+  sampleSpeed("51.0 tok/s");
+  assert.match(barText(), /51\.0 tok\/s/);
+  assert.match(monitor.shadowRoot.querySelector(".usage-summary").textContent, /第 7 轮.*¥0.5200/);
+  state.updateUsage({ currentThreadId: other });
+  assert.doesNotMatch(monitor.shadowRoot.querySelector(".usage-summary").textContent, /第 7 轮/);
+  assert.doesNotMatch(barText(), /51\.0 tok\/s/);
+  shadow.querySelector(".usage-summary").click();
+  state.updateUsage({ currentThreadId: thread });
   const nav = () => byId("codex-usage-dashboard-nav");
   const toggle = () => monitor.shadowRoot.querySelector('[data-setting="showUsageDashboard"]');
   const view = () => byId("codex-usage-dashboard-page");

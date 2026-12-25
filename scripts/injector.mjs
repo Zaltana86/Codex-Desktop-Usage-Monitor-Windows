@@ -19,6 +19,8 @@ const usageAssets = [
   "usage-placement.js",
   "usage-history.js",
   "usage-dashboard.js",
+  "usage-pricing.js",
+  "usage-ledger.js",
   "usage-inject.js",
 ].map((name) => path.join(root, "assets", name));
 const HOST_ID = "codex-usage-monitor";

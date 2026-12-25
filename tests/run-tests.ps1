@@ -75,6 +75,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Backend heartbeat verification tests failed.' 
 if ($LASTEXITCODE -ne 0) { throw 'Slow startup recovery tests failed.' }
 & $pwsh -NoLogo -NoProfile -File (Join-Path $root 'tests\desktop-recovery.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Desktop update recovery tests failed.' }
+foreach ($suite in 'turn-ledger', 'pricing', 'ledger-panel') {
+  & $node (Join-Path $root "tests\$suite.test.mjs")
+  if ($LASTEXITCODE -ne 0) { throw "$suite tests failed." }
+}
 & $node (Join-Path $root 'tests\usage-client.mjs')
 if ($LASTEXITCODE -ne 0) { throw 'Usage client tests failed.' }
 & $node (Join-Path $root 'tests\usage-history.mjs')

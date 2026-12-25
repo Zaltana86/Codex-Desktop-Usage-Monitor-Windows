@@ -1,0 +1,318 @@
+(() => {
+  const registry = window.__CODEX_USAGE_MONITOR_MODULES__;
+  const { calculate, normalize } = registry.pricing;
+  const key = "codex-token-monitor/prices-v1";
+  const types = { input: "普通输入", cached: "缓存读取", output: "普通输出", reasoning: "推理输出" };
+  const labels = { number: "轮次", requests: "请求", turn: "本轮", turnCost: "本轮费用", total: "累计", cost: "累计费用", hit: "缓存命中", speed: "Token 输出速度", ...types };
+  const sample = { name: "Astra 特惠", model: "*", input: "0.52", cached: "0.026", output: "2.6", reasoning: "2.6" };
+  const defaults = { profiles: [sample], fields: ["number", "turn", "turnCost", "total", "cost"], enabled: true };
+  // Multiple channels may quote the same model. Only enabled rows enter the bill.
+  function validate(rules) {
+    if (!Array.isArray(rules) || rules.length > 20) return null;
+    const clean = [];
+    for (const rule of rules) {
+      const row = normalize([rule])?.[0];
+      if (!row) return null;
+      clean.push({ ...row, active: rule.active !== false });
+    }
+    const profiles = normalize(clean.filter(row => row.active));
+    return profiles ? { rules: clean, profiles } : null;
+  }
+  const read = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(key));
+      const prices = validate(raw?.rules ?? raw?.profiles);
+      if (prices && Array.isArray(raw.fields)) {
+        const fields = [...new Set(raw.fields.filter(id => Object.hasOwn(labels, id)))];
+        return { ...prices, enabled: raw.enabled !== false, fields: fields.length ? fields : defaults.fields };
+      }
+    } catch { /* The desktop client may disable local storage. */ }
+    return defaults;
+  };
+  const money = (value, places = 6) => value == null ? "—"
+    : value > 0 && value < 10 ** -places ? "<¥" + (10 ** -places).toFixed(places) : "¥" + value.toFixed(places);
+  const number = value => value.toLocaleString("en-US");
+  const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+  const hit = bill => !bill.incomplete && (bill.input + bill.cached) ? (100 * bill.cached / (bill.input + bill.cached)).toFixed(1) + "%" : "—";
+  const count = (data, id, format = number) => data.incomplete ? "—" : format(data[id]);
+  const element = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  const button = (text, click, cls) => {
+    const node = element("button", text, cls);
+    node.type = "button";
+    node.onclick = click;
+    return node;
+  };
+  const css = `
+    .tm {--line:color-mix(in srgb,currentColor 13%,transparent);--sub:color-mix(in srgb,currentColor 66%,transparent);
+      --accent:light-dark(#087456,#64dcba);--wash:color-mix(in srgb,var(--accent) 8%,transparent);
+      font:normal 13px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums; text-align:left}
+    .tm hr{border:0;border-bottom:1px solid var(--line);margin:14px 0}
+    :host([data-history-open=true]) .tm{display:none}
+    .tm *{box-sizing:border-box}
+    .tm button,.tm input,.tm select{font:inherit;color:inherit;line-height:1.55;border:1px solid var(--line);border-radius:7px;background:transparent;padding:5px 9px;min-width:0}
+    .tm button{cursor:pointer;white-space:nowrap}
+    .tm button:hover,.tm button[aria-pressed=true]{color:var(--accent);background:var(--wash)}
+    .tm button:focus-visible,.tm input:focus-visible,.tm select:focus-visible {outline:2px solid var(--accent)}
+    .tm button.primary{background:#087456;color:white;padding-inline:16px}
+    .tm nav{display:flex;gap:3px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+    .tm nav button{border:0;font-weight:600}
+    .tm nav button:last-child{margin-left:auto}
+    .tm-main{container-type:inline-size;padding:12px 4px 2px;max-height:min(56vh,480px);overflow:auto;overscroll-behavior:contain}
+    .tm-main:empty{display:none}
+    .tm p{margin:8px 0 0;color:var(--sub);font-size:12px;overflow-wrap:anywhere}
+    .tm .error{color:light-dark(#a93418,#ffad97)}
+    .tm-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .tm-card{border:1px solid var(--line);padding:11px 14px;border-radius:10px;overflow-wrap:anywhere}
+    .tm-card:first-child{background:var(--wash);border-color:transparent}
+    .tm-card strong{display:block;font-size:clamp(16px,2.4vw,23px);font-weight:620;letter-spacing:-.4px;margin:2px 0;color:var(--accent)}
+    .tm th:first-child,.tm td:first-child{position:sticky;left:0;background:Canvas}
+    .tm-card span{color:var(--sub);font-size:12px}
+    .tm table{border-collapse:collapse;min-width:100%;margin:8px 0;font-size:12px;white-space:nowrap}
+    .tm td,.tm th{border-bottom:1px solid var(--line);text-align:right;padding:8px 5px}
+    .tm td:first-child,.tm th:first-child{text-align:left}
+    .tm th{color:var(--sub);font-weight:500}
+    .tm .amount{font-weight:600;color:var(--accent)}
+    .tm-actions,.tm-fields{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+    .tm-fields button{font-size:12px}
+    .tm-actions strong{margin-right:auto}
+    .tm-row{display:grid;grid-template-columns:auto 1.3fr 1.6fr repeat(4,1fr) auto;gap:6px;align-items:end;margin:10px 0}
+    .tm-row input[type=checkbox]{width:16px;height:16px;margin:8px 4px;cursor:pointer}
+    .tm-row input{width:100%;display:block;margin-top:4px;color:CanvasText}
+    .tm label{font-size:12px;color:var(--sub);min-width:0}
+    .tm label input[type=checkbox]{accent-color:var(--accent);vertical-align:middle}
+    :host([data-ledger-open=true]) .usage-columns,:host([data-ledger-open=true]) .usage-activity{display:none!important}
+    :host([data-ledger-open=true]) .usage-popover{border-radius:14px;color:CanvasText}
+    :host([data-ledger-bar=true]) .usage-summary{color:CanvasText}
+    :host([data-ledger-open=false]) .tm nav{margin-bottom:10px}
+    :host([data-ledger-bar=true][data-backend=disconnected]) .usage-summary-items{display:none}
+    :host([data-ledger-bar=true]) .usage-summary-items{display:flex;overflow-x:auto;scrollbar-width:none;transform:none;width:auto;gap:0}
+    :host([data-ledger-bar=true]) .usage-summary-item{flex:none;padding:0 5px;font-weight:500;font-size:inherit}
+    :host([data-ledger-bar=true]) .usage-summary-item::before{display:none}
+    :host([data-ledger-bar=true]) .usage-summary-item[data-metric=number]{color:light-dark(#087456,#64dcba);font-weight:650}
+    :host([data-ledger-bar=true]) .usage-summary-item[data-metric=total]{border-left:1px solid color-mix(in srgb,currentColor 20%,transparent);padding-left:9px}
+    :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary{height:34px;padding:1px 3px}
+    :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary-items{display:grid;grid-template-columns:auto auto auto;grid-template-rows:repeat(2,15px);font-size:11px}
+    :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary-item{padding-inline:3px;border:0}
+    :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary-item:first-child{grid-row:span 2}
+    :host([data-ledger-speed=true][data-ledger-wrap=true]) .usage-summary{height:34px;padding:1px 3px}
+    :host([data-ledger-speed=true][data-ledger-wrap=true]) .usage-summary-items{display:grid;grid-template-columns:repeat(var(--tm-cols),max-content);grid-template-rows:repeat(2,15px);grid-auto-flow:row;font-size:11px}
+    :host([data-ledger-speed=true][data-ledger-wrap=true]) .usage-summary-item{padding-inline:3px;border:0}
+    @media(max-width:500px){.tm nav button{padding:4px;font-size:12px}}
+    @container(max-width:550px){.tm-row{grid-template-columns:repeat(3,minmax(0,1fr))}.tm-card{padding:7px}.tm nav button{padding:4px 6px}}
+  `;
+  function table(parent, header, rows) {
+    const grid = element("table");
+    for (const [i, values] of [header, ...rows].entries()) {
+      const tr = element("tr");
+      for (const value of values) tr.append(element(i ? "td" : "th", value, i && String(value).startsWith("¥") ? "amount" : ""));
+      grid.append(tr);
+    }
+    parent.append(grid);
+  }
+
+  function settings(parent, config, saved) {
+    const fields = [...config.fields];
+    const enabled = element("input");
+    enabled.type = "checkbox";
+    enabled.checked = config.enabled;
+    const label = element("label");
+    label.append(enabled, " 在输入框显示轮次和费用（关闭后显示原版指标）");
+    const rows = element("div");
+    function add(profile) {
+      const row = element("div", null, "tm-row");
+      const active = element("input");
+      active.name = "active";
+      active.type = "checkbox";
+      active.checked = profile.active !== false;
+      const label = element("label", "启用");
+      label.append(active);
+      row.append(label);
+      for (const [id, title] of Object.entries({ name: "渠道名称", model: "模型 ID", ...types })) {
+        const field = element("label", title);
+        const input = element("input");
+        input.name = id;
+        input.value = profile[id] ?? "";
+        input.maxLength = id === "model" ? 128 : id === "name" ? 64 : 16;
+        if (types[id]) input.inputMode = "decimal";
+        field.append(input);
+        row.append(field);
+      }
+      row.append(button("移除", () => row.remove()));
+      rows.append(row);
+    }
+    (config.rules ?? config.profiles).forEach(add);
+    const head = element("div", null, "tm-actions");
+    head.append(element("strong", "估算单价 · 元 / 百万 Token"), button("＋ 添加价格", () => {
+      if (rows.children.length < 20) {
+        add({});
+        rows.lastChild.querySelector("[name=name]").focus();
+      } else message.textContent = "最多添加 20 条价格。";
+    }));
+    const choices = element("div", null, "tm-fields");
+    function refresh() {
+      choices.replaceChildren();
+      for (const id of Object.keys(labels)) {
+        const index = fields.indexOf(id);
+        const toggle = button((index < 0 ? "" : (index + 1) + " · ") + labels[id], () => {
+          if (index < 0) fields.push(id);
+          else fields.splice(index, 1);
+          refresh();
+          choices.children[Object.keys(labels).indexOf(id)].focus();
+        });
+        toggle.setAttribute("aria-pressed", String(index >= 0));
+        choices.append(toggle);
+      }
+    }
+    refresh();
+    const actions = element("div", null, "tm-actions");
+    const message = element("p", "", "error");
+    message.setAttribute("role", "alert");
+    actions.append(button("保存并重算", () => {
+      const prices = validate(Array.from(rows.children, row =>
+        Object.fromEntries([...row.querySelectorAll("input")].map(input => [input.name, input.type === "checkbox" ? input.checked : input.value]))));
+      if (!prices || !fields.length) {
+        message.textContent = !prices ? "请填写渠道和模型，每个模型只启用一个渠道。单价须为非负数，最多 6 位小数。" : "请至少选择一项状态栏指标。";
+        return;
+      }
+      try { localStorage.setItem(key, JSON.stringify({ rules: prices.rules, fields, enabled: enabled.checked })); }
+      catch { message.textContent = "无法写入本地设置，请检查客户端存储权限。"; return; }
+      saved();
+    }, "primary"), button("取消", () => saved()));
+    parent.append(head, rows, element("p", "模型 ID 填 * 作为通用价，指定模型优先。每个模型可保存多条价格，仅启用一个渠道。"),
+      element("hr"), label, element("p", "按点选顺序排列。取消后重新勾选可移到末尾。"), choices, actions, message);
+  }
+  function viewFor(ledger, config) {
+    const bill = rows => {
+      const result = calculate(rows, config.profiles);
+      if (rows.some(row => row.incomplete)) {
+        result.tokens += rows.reduce((sum, row) => sum + (row.unclassified || 0), 0);
+        result.incomplete = true;
+        result.cost = null;
+        for (const id of Object.keys(types)) result.fees[id] = null;
+      }
+      return result;
+    };
+    const current = bill(ledger.current), total = bill(ledger.total);
+    const turn = ledger.number ? "第 " + ledger.number + " 轮" : "轮次未知";
+    const values = {
+      number: turn, requests: current.requests + " 次请求",
+      turn: "本轮 " + short.format(current.tokens), turnCost: money(current.cost, 4),
+      total: "累计 " + short.format(total.tokens), cost: money(total.cost, 4),
+      hit: "命中 " + hit(total),
+      speed: Number.isFinite(ledger.averageSpeed) ? ledger.averageSpeed.toFixed(1) + " tok/s" : "—",
+    };
+    for (const id of Object.keys(types)) values[id] = types[id] + " " + count(total, id, short.format);
+    return { ledger, current, total, turn, bill, values };
+  }
+
+  function detail(parent, view, config, tab) {
+    if (!view) {
+      parent.append(element("p", "等待当前会话的用量记录…"));
+      return;
+    }
+    const { ledger, current, total, turn, bill } = view;
+    if (tab === 1) {
+      parent.append(element("strong", "最近 20 轮 · 含关联子 Agent"));
+      table(parent, ["轮次", "请求", ...Object.values(types), "总 Token", "估算费用"],
+        ledger.history.map(entry => {
+          const line = bill(entry.rows);
+          return [entry.number, line.requests, ...Object.keys(types).map(id => count(line, id)), number(line.tokens), money(line.cost)];
+        }));
+    } else {
+      const cards = element("div", null, "tm-cards");
+      for (const [title, data] of [[turn + (ledger.running ? " · 进行中" : ""), current], ["会话累计", total]]) {
+        const card = element("div", title, "tm-card");
+        card.append(element("strong", money(data.cost)), element("span", number(data.tokens) + " Token · " + data.requests + " 次请求"));
+        cards.append(card);
+      }
+      parent.append(cards);
+      table(parent, ["分类", "本轮 Token", "本轮费用", "累计 Token", "累计费用"],
+        Object.entries(types).map(([id, title]) => [title, count(current, id), money(current.fees[id]), count(total, id), money(total.fees[id])]));
+      if (ledger.childTotal?.length) {
+        const child = bill(ledger.childCurrent || []), all = bill(ledger.childTotal);
+        table(parent, ["已含子 Agent", "本轮 Token", "本轮费用", "累计 Token", "累计费用"],
+          [["子任务小计", number(child.tokens), money(child.cost), number(all.tokens), money(all.cost)]]);
+      }
+      parent.append(element("p", "本轮平均输出速度　" + view.values.speed));
+      parent.append(element("p", "缓存命中率　 本轮 " + hit(current) + "　 ·　 累计 " + hit(total)));
+    }
+    if (ledger.unassigned) parent.append(element("p", "有 " + number(ledger.unassigned) + " 个子任务 Token 未匹配到有效轮次，仅计入会话累计。"));
+    if (total.incomplete) parent.append(element("p", "部分记录缺少分类，保留总量，相关分类与费用暂不显示。", "error"));
+    if (total.missing.length) parent.append(element("p", "请在计费设置中补充价格：" + total.missing.join("、"), "error"));
+    const rates = new Set(ledger.total.map(row => config.profiles.find(p => p.model === row.model.toLowerCase()) ?? config.profiles.find(p => p.model === "*")));
+    const names = [...rates].filter(Boolean).map(p => p.name + (p.model === "*" ? "（通用价）" : ""));
+    parent.append(element("p", (names.length ? names.join("、") + " · " : "") + "按当前价格估算，包含已识别的子 Agent。"));
+  }
+
+  const panels = new WeakMap();
+  function mount(host, redraw, initial) {
+    const root = element("section", null, "tm");
+    const nav = element("nav");
+    const body = element("div", null, "tm-main");
+    const panel = { tab: initial, body, nav };
+    function change(index) {
+      panel.tab = index;
+      panel.signature = null;
+      body.replaceChildren();
+      redraw();
+    }
+    ["用量与费用", "轮次明细", "计费设置", "原版面板"].forEach((label, index) => {
+      nav.append(button(label, () => { if (index !== panel.tab) change(index); }));
+    });
+    root.append(element("style", css), nav, body);
+    root.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        host.shadowRoot.querySelector(".usage-summary").click();
+        host.shadowRoot.querySelector(".usage-summary").focus();
+      }
+      event.stopPropagation();
+    });
+    root.addEventListener("change", event => event.stopPropagation());
+    host.shadowRoot.querySelector(".usage-columns").before(root);
+    panel.reset = () => change(0);
+    panels.set(host, panel);
+    return panel;
+  }
+
+  function render(host, ledger, redraw) {
+    const config = read();
+    const view = Array.isArray(ledger?.current) && Array.isArray(ledger?.total) && Array.isArray(ledger?.history)
+      ? viewFor(ledger, config) : null;
+    const panel = panels.get(host) || mount(host, redraw, config.enabled ? 0 : 3);
+    const { nav, body, tab } = panel;
+    const useBar = Boolean(view && config.enabled);
+    host.dataset.ledgerBar = String(useBar);
+    host.dataset.ledgerStandard = String(useBar && config.fields.join() === defaults.fields.join());
+    const speedRow = useBar && config.fields.includes("speed") && config.fields.length > 3;
+    host.dataset.ledgerSpeed = String(speedRow);
+    if (speedRow) host.style.setProperty("--tm-cols", String(Math.ceil(config.fields.length / 2)));
+    host.dataset.ledgerOpen = String(tab !== 3);
+    for (const [i, node] of [...nav.children].entries()) node.setAttribute("aria-pressed", String(tab === i));
+    if (host.dataset.open === "true" && tab !== 3) {
+      if (tab === 2) {
+        if (!body.children.length) settings(body, config, panel.reset);
+      } else {
+        const signature = JSON.stringify([ledger, config.profiles, tab]);
+        if (signature !== panel.signature) {
+          panel.signature = signature;
+          const scroll = body.scrollTop;
+          body.replaceChildren();
+          detail(body, view, config, tab);
+          body.scrollTop = scroll;
+        }
+      }
+    }
+    return useBar ? config.fields.map(id => ({
+      source: { id: "ledger", label: "会话估算" },
+      metric: { id, label: labels[id], value: view.values[id], display: view.values[id],
+        ...(id === "speed" && { hint: "本轮主、子 Agent 按有效生成时长加权的平均速度" }) },
+    })) : null;
+  }
+
+  registry.ledgerPanel = Object.freeze({ render });
+})();
