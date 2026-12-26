@@ -1033,6 +1033,8 @@ try {
   tracker.setCurrentThreadId(thread);
   let result = await tracker.refresh();
   assert.equal(result.executionTimeMs, 73196, "repeated contexts must not restart the current clock");
+  assert.deepEqual(result.turnLedger.history.map(row => row.durationMs), [20000, 53196]);
+  assert.equal(result.turnLedger.history[0].running, true);
   assert.equal(result.executionTimeEstimated, true);
   assert.equal(result.executionTimeIncomplete, false);
   assert.equal(result.executionTimeRunning, true);
@@ -1040,10 +1042,15 @@ try {
   assert.equal(parseLocalTaskCompleteEvent(taskComplete(clock, second, null, -1)).durationMs, null);
   assert.equal(parseLocalTaskCompleteEvent(taskComplete(clock, second, null, "12")).durationMs, null);
   clock += 5_000;
-  assert.equal((await tracker.refresh()).executionTimeMs, 78196);
+  const liveClock = await tracker.refresh();
+  assert.equal(liveClock.executionTimeMs, 78196);
+  assert.equal(liveClock.turnLedger.history[0].durationMs, 25000, "live timing advances without new usage records");
+  assert.equal(result.turnLedger.history[0].durationMs, 20000, "an older reading remains immutable");
   appendFileSync(sessionPath, `${taskComplete(clock, second, null, 199388)}\n`);
   result = await tracker.refresh();
   assert.equal(result.executionTimeMs, 252584, "completion replaces the estimate rather than adding it again");
+  assert.deepEqual(result.turnLedger.history.map(row => row.durationMs), [199388, 53196]);
+  assert.ok(!result.turnLedger.history[0].running);
   assert.equal(result.executionTimeEstimated, false);
   assert.equal(result.executionTimeRunning, false);
   const idleThread = uuidAt(clock - 900_000, 420);
@@ -1061,6 +1068,8 @@ try {
   tracker.setCurrentThreadId(idleThread);
   result = await tracker.refresh();
   assert.equal(result.executionTimeMs, 100000, "late non-assistant messages cannot revive an orphan clock or count idle time");
+  assert.equal(result.turnLedger.history[0].durationMs, 100000);
+  assert.equal(result.turnLedger.history[0].incomplete, true);
   assert.equal(result.executionTimeRunning, false);
   appendFileSync(idlePath, [taskStarted(clock - 500, nextActiveTurn),
     messageActivity(clock - 100, "assistant"), ""].join("\n"));
@@ -1074,6 +1083,7 @@ try {
   appendFileSync(sessionPath, [taskStarted(clock - 10_000, paused), turnContext(clock - 10_000, paused), turnAborted(clock - 2_000, paused), ""].join("\n"));
   result = await tracker.refresh();
   assert.equal(result.executionTimeMs, 260584);
+  assert.equal(result.turnLedger.history[0].durationMs, 8000, "aborted turn falls back to its own timestamps");
   assert.equal(result.executionTimeEstimated, true);
   assert.equal(result.executionTimeRunning, false);
   clock += 60_000;
@@ -1093,7 +1103,9 @@ try {
   assert.equal(result.executionTimeIncomplete, true);
   const missing = uuidAt(clock, 409);
   appendFileSync(sessionPath, `${taskComplete(clock, missing)}\n`);
-  assert.equal((await tracker.refresh()).executionTimeIncomplete, true);
+  const sparse = await tracker.refresh();
+  assert.equal(sparse.executionTimeIncomplete, true);
+  assert.equal(sparse.turnLedger.history[0].durationMs, undefined, "missing start and duration cannot imply zero");
   const restarted = new LocalCodexTokenTracker({ sessionRoot: durationTrackerRoot, counterPath: null, now: () => clock });
   restarted.setCurrentThreadId(thread);
   assert.equal((await restarted.refresh()).executionTimeMs, 282584, "restart reconstructs the same total");
@@ -1118,6 +1130,7 @@ try {
   tracker.setCurrentThreadId(sparseFork);
   result = await tracker.refresh();
   assert.equal(result.executionTimeMs, 0, "sparse own completion is counted but replayed parent completion is excluded");
+  assert.equal(result.turnLedger.history[0].durationMs, 0);
   assert.equal(result.executionTimeIncomplete, false, "official zero duration is valid");
   tracker.setCurrentThreadId(uuidAt(clock, 412));
   assert.equal((await tracker.refresh()).executionTimeMs, null, "missing sessions are not a fabricated zero");
@@ -1143,6 +1156,7 @@ try {
   } })}\n`);
   result = await tracker.refresh();
   assert.equal(result.executionTimeMs, 14014, "official aborted duration replaces the estimate too");
+  assert.deepEqual(result.turnLedger.history.map(row => row.durationMs), [11014, 2000, 1000]);
   assert.equal(result.executionTimeEstimated, false);
   assert.equal(result.executionTimeRunning, false);
 } finally {
@@ -1648,8 +1662,12 @@ try {
   append(taskStarted(at + 25_000, latest));
   const tracker = new LocalCodexTokenTracker(options);
   tracker.setCurrentThreadId(thread);
-  const waiting = (await tracker.refresh()).turnLedger;
+  const snapshot = await tracker.refresh();
+  const waiting = snapshot.turnLedger;
   assert.equal(waiting.history.length, 20);
+  assert.equal(snapshot.executionTimeMs, 10_900 + 500 + 20 * 200 + 35_000,
+    "total execution time includes the turns beyond the 20-row history");
+  assert.equal(waiting.history[0].durationMs, 35_000);
   assert.equal(waiting.averageSpeed, undefined);
   assert.equal(waiting.sessionAverageSpeed, 100, "only valid timed batches contribute");
   append(timedReasoning(latest, at + 26_000, at + 56_000),
@@ -2376,6 +2394,7 @@ try {
   const countLedger = rows => rows.reduce((sum, r) => sum + r.input + r.output + (r.unclassified || 0), 0);
   assert.equal(countLedger(answered.turnLedger.current), 165, "five descendants including a nested child");
   assert.equal(countLedger(answered.turnLedger.childCurrent), 65);
+  assert.equal(answered.turnLedger.history[0].durationMs, 5000, "parallel agents cannot extend their parent's elapsed time");
   assert.equal(answered.turnLedger.averageSpeed, (20 + 1 + 7 + 3 + 12 + 12) / 7);
   assert.equal(countLedger(answered.turnLedger.total), answered.currentTaskTokens +
     answered.subagents.reduce((n, a) => n + (a.tokens ?? 0), 0));

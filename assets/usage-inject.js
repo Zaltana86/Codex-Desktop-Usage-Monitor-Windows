@@ -1243,7 +1243,11 @@
     }
   };
   const timedSessionIds = new Set(["executionTime", "firstTokenLatency", "turnOutputSpeed", "lastOutputSpeed"]);
-  const sinceSample = (metric, now) => metric.running && metric.sampledAt ? Math.max(0, now - Date.parse(metric.sampledAt)) : 0;
+  // Bound both the original and the ledger clocks if the data feed disappears.
+  const sinceSample = (metric, now) => {
+    const age = metric.running && metric.sampledAt ? Math.max(0, now - Date.parse(metric.sampledAt)) : 0;
+    return { elapsed: Math.min(age, 60000), stale: age > 60000 };
+  };
   const turnSpeeds = (metric, value) => {
     const main = value.replace(/\s*tok\/s$/, "");
     const parts = metric.speedBreakdown;
@@ -1260,10 +1264,8 @@
       return String(metric.value || "--").replace(/^[≈=≤]\s*/, "");
     }
     if (!finiteNumber(metric.durationMs)) return "--";
-    const elapsed = sinceSample(metric, now);
-    // Stop extrapolating if the local data feed disappears. A later snapshot
-    // reconciles this estimate; never turn a disconnected monitor into a clock.
-    const elapsedMs = Number(metric.durationMs) + Math.min(elapsed, 60000);
+    const { elapsed, stale } = sinceSample(metric, now);
+    const elapsedMs = Number(metric.durationMs) + elapsed;
     if (waiting) return `…${(elapsedMs / 1000).toFixed(1)}s`;
     const seconds = Math.floor(elapsedMs / 1000);
     const hours = Math.floor(seconds / 3600);
@@ -1273,7 +1275,7 @@
     const units = t.language === "en" ? ["h", "m", "s"] : ["时", "分", "秒"];
     const duration = hours ? `${hours}${units[0]}${pad(minutes)}${units[1]}${pad(rest)}${units[2]}`
       : minutes ? `${minutes}${units[1]}${pad(rest)}${units[2]}` : `${rest}${units[2]}`;
-    return `${duration}${metric.incomplete || elapsed > 60000 ? "+" : ""}`;
+    return `${duration}${metric.incomplete || stale ? "+" : ""}`;
   };
 
   const speedText = speed => speed === "--" || speed === "—" ? speed : `${speed} tok/s`;
@@ -1405,6 +1407,9 @@
     };
     for (const id of timedSessionIds) {
       const metric = usage.sources.session?.metrics.find((item) => item.id === id) || { id };
+      if (id === "executionTime" && host.dataset.open === "true") {
+        modules.ledgerPanel?.updateTime(host, metric, sinceSample(metric, now));
+      }
       if (!editing && !metric.running && id !== "executionTime") continue;
       if (id === "turnOutputSpeed") comparisonRows.turnOutputSpeed.forEach(pin => updateMetric(pin, metric));
       else updateMetric(id, metric);

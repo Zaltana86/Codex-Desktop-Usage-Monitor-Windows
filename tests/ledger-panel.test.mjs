@@ -21,7 +21,10 @@ try {
   shadow.innerHTML = '<div class="usage-columns"></div>';
   host.dataset.open = "true";
   const rows = [{ model: "test", input: 1000000, cached: 0, output: 100, reasoning: 0, requests: 2 }];
-  let data = { current: rows, total: rows, history: [{ number: 7, rows }], number: 7, running: true };
+  let data = { current: rows, total: rows, history: [
+    { number: 7, rows, durationMs: 125999, running: true },
+    { number: 6, rows, durationMs: 0 }, { number: 5, rows }, { number: 4, rows, durationMs: 3605000, incomplete: true },
+  ], number: 7, running: true };
   const render = () => window.__CODEX_USAGE_MONITOR_MODULES__.ledgerPanel.render(host, data, render);
   const el = selector => shadow.querySelector(selector);
   const click = text => [...shadow.querySelectorAll("button")].find(node => node.textContent === text).click();
@@ -36,7 +39,12 @@ try {
   tokensOnly();
   assert.match(el(".tm-main").textContent, /Token 输出速度\s*本轮 —\s*·\s*会话平均 —/);
   assert.match(el(".tm-card").textContent, /1,000,100 Token.*2 次请求/);
+  assert.doesNotMatch(el(".tm-card").textContent, /总耗时/);
+  assert.match(el(".tm-card:last-child").textContent, /2 次请求.*总耗时 —/);
   click("轮次明细");
+  assert.deepEqual([...shadow.querySelectorAll("th")].slice(0, 3).map(cell => cell.textContent), ["轮次", "耗时", "请求"]);
+  assert.deepEqual([...shadow.querySelectorAll("td:nth-child(2)")].map(cell => cell.textContent),
+    ["2分05秒", "0分00秒", "—", "60分05秒+"]);
   assert.equal(el("td").textContent, "7");
   tokensOnly();
   readError = "无法读取计费设置";

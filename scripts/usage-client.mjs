@@ -1520,7 +1520,7 @@ export class LocalCodexTokenTracker {
       ? value.trim().toLowerCase().match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)?.[0] || null
       : null;
     const task = threadId ? this.threadLatest.get(threadId) : null;
-    const { active, ...execution } = this.executionView(threadId, now);
+    const { active, turnTimes, ...execution } = this.executionView(threadId, now);
     const tokens = this.taskTokenView(threadId, active);
     const speeds = active ? liveTurnSpeeds(active, tokens.live, now) : tokens;
     const mainSamples = (active ? tokens.live?.samples : tokens.completedSamples) || [];
@@ -1562,7 +1562,7 @@ export class LocalCodexTokenTracker {
       currentThreadId: threadId,
       sessionCredits: this.credits.session(threadId, this.officialModelProviders, this.threadExecutions),
       currentTaskTokens: tokens.tokens,
-      turnLedger: ledger.finish(),
+      turnLedger: ledger.finish(turnTimes),
       ...agents,
       lastTurnTokens: tokens.lastTokens,
       lastTurnCacheHitRate: tokens.lastCache?.incomplete ? null : cacheRate(tokens.lastCache),
@@ -1792,33 +1792,36 @@ export class LocalCodexTokenTracker {
 
   executionView(threadId, now) {
     const turns = this.threadExecutions.get(threadId);
+    const turnTimes = new Map();
     let total = 0;
-    let known = false;
     let estimated = false;
     let incomplete = !turns?.size;
     let active = null;
     for (const [id, turn] of turns || []) {
       if (turn.durationMs !== null) {
         total += turn.durationMs;
-        known = true;
+        turnTimes.set(id, { durationMs: turn.durationMs });
         continue;
       }
       if (turn.startAt === null) { incomplete = true; continue; }
       const live = !turn.ended && now >= turn.activityAt && now - turn.activityAt <= EXECUTION_ACTIVITY_WINDOW_MS;
       const endAt = turn.ended ? turn.endAt : live ? now : turn.activityAt;
       const duration = endAt - turn.startAt;
+      const partial = turn.incomplete || (!turn.ended && !live) || (turn.ended && duration === 0);
       if (Number.isSafeInteger(duration) && duration >= 0) {
         total += duration;
-        known = true;
+        turnTimes.set(id, { durationMs: duration, ...(partial && { incomplete: true }) });
         estimated = true;
         if (live && (!active || active.startAt < turn.startAt)) {
           active = { id, startAt: turn.startAt, waitingForTool: Boolean(turn.pendingTools?.size) };
         }
       } else incomplete = true;
-      incomplete ||= turn.incomplete || (!turn.ended && !live) || (turn.ended && duration === 0);
+      incomplete ||= partial;
     }
+    if (active) turnTimes.get(active.id).running = true;
     return {
-      executionTimeMs: known && Number.isSafeInteger(total) ? total : null,
+      turnTimes,
+      executionTimeMs: turnTimes.size && Number.isSafeInteger(total) ? total : null,
       executionTimeEstimated: estimated,
       executionTimeIncomplete: incomplete,
       active,

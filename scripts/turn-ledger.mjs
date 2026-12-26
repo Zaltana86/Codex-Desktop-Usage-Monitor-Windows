@@ -109,10 +109,10 @@ export function familyLedger(main, turns, outputRate) {
       }
     }
   }
-  const currentId = [...numbers.keys()].at(-1);
+  const turnIds = [];
+  for (const [id, number] of numbers) turnIds[number] = id;
+  const currentId = turnIds[latest];
   if (currentId) sample(latest, main.samplesByTurn?.get(currentId) || []);
-  const endTimes = new Map();
-  for (const [id, number] of numbers) endTimes.set(number, turns?.get(id)?.endAt ?? Infinity);
   return {
     add(child, childTurns) {
       // A child can relay a parent id to its own children even without usage.
@@ -133,7 +133,7 @@ export function familyLedger(main, turns, outputRate) {
             }
           }
         }
-        const end = endTimes.get(owner);
+        const end = turns?.get(turnIds[owner])?.endAt ?? Infinity;
         for (const event of batch) {
           addRow(children, event);
           if (!owner || event.timestamp > end) {
@@ -154,15 +154,17 @@ export function familyLedger(main, turns, outputRate) {
       // Merge overlapping intervals within one agent and parent turn only.
       for (const [owner, samples] of samplesByOwner) sample(owner, samples);
     },
-    finish() {
+    finish(turnTimes) {
       if (!base && !children.size) return null;
-      const result = { ...base };
+      // Attach only the main thread's timings to a fresh history. Live clocks
+      // advance even when cached token rows stay unchanged between samples.
+      const history = (base?.history || []).map(({ number, rows }) => ({
+        number, ...turnTimes.get(turnIds[number]),
+        rows: recent.has(number) ? [...rows, ...recent.get(number).values()] : rows,
+      }));
+      const result = { ...base, history };
       if (children.size) {
-        const history = (base?.history || []).map(({ number, rows }) => ({
-          number, rows: [...rows, ...(recent.get(number)?.values() || [])],
-        }));
         result.number = latest;
-        result.history = history;
         result.current = history[0]?.rows || [];
         result.childTotal = [...children.values()];
         result.childCurrent = [...(recent.get(latest)?.values() || [])];

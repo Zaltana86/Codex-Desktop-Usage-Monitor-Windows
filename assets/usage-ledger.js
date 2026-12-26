@@ -17,11 +17,18 @@
   const number = value => value.toLocaleString("en-US");
   const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
   const speed = rate => Number.isFinite(rate) ? rate.toFixed(1) + " tok/s" : "—";
+  function duration(reading, { elapsed = 0, stale = false } = {}) {
+    const ms = reading.durationMs;
+    if (!Number.isSafeInteger(ms) || ms < 0) return "—";
+    const seconds = Math.floor((ms + elapsed) / 1000);
+    return Math.floor(seconds / 60) + "分" + String(seconds % 60).padStart(2, "0") + "秒" +
+      (reading.incomplete || stale ? "+" : "");
+  }
   const hit = bill => !bill.incomplete && (bill.input + bill.cached) ? (100 * bill.cached / (bill.input + bill.cached)).toFixed(1) + "%" : "—";
   const count = (data, id, format = number) => data.incomplete ? "—" : format(data[id]);
   const element = (tag, text, cls) => {
     const node = document.createElement(tag);
-    if (text != null) node.textContent = text;
+    if (text != null) node.append(text);
     if (cls) node.className = cls;
     return node;
   };
@@ -61,7 +68,9 @@
     .tm-card:first-child{background:var(--wash);border-color:transparent}
     .tm-card strong{display:block;font-size:clamp(16px,2.4vw,23px);font-weight:620;letter-spacing:-.4px;margin:2px 0;color:var(--accent)}
     .tm th:first-child,.tm td:first-child{position:sticky;left:0;background:Canvas}
-    .tm-card span{color:var(--sub);font-size:12px}
+    .tm-card>span{display:inline-block;max-width:100%;color:var(--sub);font-size:12px}
+    .tm-card .tm-time{white-space:nowrap}
+    .tm-time::before{content:" · ";white-space:pre}
     .tm table{border-collapse:collapse;min-width:100%;margin:8px 0;font-size:12px;white-space:nowrap}
     .tm td,.tm th{border-bottom:1px solid var(--line);text-align:right;padding:8px 5px}
     .tm td:first-child,.tm th:first-child{text-align:left}
@@ -91,7 +100,10 @@
     :host([data-ledger-grid=true][data-compact=true]) .usage-summary-item[data-metric]{padding-inline:1px}
     :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary-item:first-child{grid-row:span 2}
     @media(max-width:500px){.tm nav button{padding:4px;font-size:12px}}
-    @container(max-width:550px){.tm-row{grid-template-columns:repeat(3,minmax(0,1fr))}.tm-card{padding:7px}.tm nav button{padding:4px 6px}}
+    @container(max-width:550px){
+      .tm-row{grid-template-columns:repeat(3,minmax(0,1fr))}.tm-card{padding:7px}.tm nav button{padding:4px 6px}
+      .tm-card .tm-time{display:block}.tm-time::before{content:none}
+    }
   `;
   function table(parent, header, rows) {
     const grid = element("table");
@@ -231,7 +243,8 @@
     return { ledger, current, total, turn, bill, values };
   }
 
-  function detail(parent, view, config, tab) {
+  function detail(panel, view, config, tab) {
+    const parent = panel.body;
     if (!view) {
       parent.append(element("p", "等待当前会话的用量记录…"));
       return;
@@ -240,10 +253,12 @@
     const priced = config.profiles.length > 0;
     if (tab === 1) {
       parent.append(element("strong", "最近 20 轮 · 含关联子 Agent"));
-      table(parent, ["轮次", "请求", ...Object.values(types), "总 Token", ...(priced ? ["估算费用"] : [])],
+      table(parent, ["轮次", "耗时", "请求", ...Object.values(types), "总 Token", ...(priced ? ["估算费用"] : [])],
         ledger.history.map(entry => {
           const line = bill(entry.rows);
-          return [entry.number, line.requests, ...Object.keys(types).map(id => count(line, id)), number(line.tokens), ...(priced ? [money(line.cost)] : [])];
+          const time = element("span", duration(entry));
+          if (entry.running) panel.clock = { node: time, entry };
+          return [entry.number, time, line.requests, ...Object.keys(types).map(id => count(line, id)), number(line.tokens), ...(priced ? [money(line.cost)] : [])];
         }));
     } else {
       const cards = element("div", null, "tm-cards");
@@ -252,6 +267,13 @@
         const tokens = number(data.tokens) + " Token";
         card.append(element("strong", priced ? money(data.cost) : tokens),
           element("span", (priced ? tokens + " · " : "") + data.requests + " 次请求"));
+        if (data === total) {
+          const time = element("span", "—");
+          const label = element("span", "总耗时 ", "tm-time");
+          label.append(time);
+          card.append(label);
+          panel.clock = { node: time };
+        }
         cards.append(card);
       }
       parent.append(cards);
@@ -285,6 +307,13 @@
   }
 
   const panels = new WeakMap();
+  // Update just the visible clock. The session metric includes turns beyond the 20-row history.
+  function updateTime(host, execution, age) {
+    const clock = panels.get(host)?.clock;
+    if (!clock) return;
+    const text = duration(clock.entry || execution, age);
+    if (clock.node.textContent !== text) clock.node.textContent = text;
+  }
   function mount(host, redraw, initial) {
     const root = element("section", null, "tm");
     const nav = element("nav");
@@ -293,6 +322,7 @@
     function change(index) {
       panel.tab = index;
       panel.signature = null;
+      panel.clock = null;
       body.replaceChildren();
       body.scrollTop = body.scrollLeft = 0;
       redraw();
@@ -352,7 +382,8 @@
           panel.signature = signature;
           const scroll = body.scrollTop;
           body.replaceChildren();
-          detail(body, view, config, tab);
+          panel.clock = null;
+          detail(panel, view, config, tab);
           body.scrollTop = scroll;
         }
       }
@@ -364,5 +395,5 @@
     })) : null;
   }
 
-  registry.ledgerPanel = Object.freeze({ render });
+  registry.ledgerPanel = Object.freeze({ render, updateTime });
 })();

@@ -39,7 +39,7 @@ try {
   append({ id: thread, model_provider: "openai" }, "session_meta");
   start("one");
   assert.deepEqual(await read(), {
-    number: 1, running: true, current: [], total: [], history: [{ number: 1, rows: [] }],
+    number: 1, running: true, current: [], total: [], history: [{ number: 1, rows: [], durationMs: 59999, running: true }],
   });
   append({ turn_id: "one", model: "alpha" }, "turn_context");
   record("a", "alpha");

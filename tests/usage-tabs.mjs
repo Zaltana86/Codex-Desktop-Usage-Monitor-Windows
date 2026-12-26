@@ -84,12 +84,14 @@ try {
   assert.equal(devUpdate.checked, false);
   assert.equal(state.getSettings().updateNotifications, true, "source mode preserves the installed user preference");
   const rows = [{ model: "test", input: 1000000, cached: 0, output: 0, reasoning: 0, requests: 1 }];
-  const turnLedger = { number: 7, current: rows, total: rows, history: [{ number: 7, rows }] };
+  const turnLedger = { number: 7, current: rows, total: rows, history: [{ number: 7, rows, durationMs: 59000, running: true }] };
+  const execution = { id: "executionTime", value: "1时1分3秒", durationMs: 3663000, running: true,
+    sampledAt: new Date(window.Date.now() - 120000).toISOString() };
   const sampleSpeed = value => state.updateUsage({ currentThreadId: thread, sources: { session: {
     id: "session", status: "ready", turnLedger: { ...turnLedger, averageSpeed: parseFloat(value) }, metrics: [
       { id: "turnOutputSpeed", value: "30.0 tok/s", running: true, subagentActive: true,
         speedBreakdown: { combinedRate: 66.5, subagentRate: 24, combinedActive: true } },
-      { id: "lastOutputSpeed", value: "37.2 tok/s" },
+      { id: "lastOutputSpeed", value: "37.2 tok/s" }, execution,
     ],
   } } });
   sampleSpeed("42.5 tok/s");
@@ -98,6 +100,18 @@ try {
   const clickLabel = text => [...shadow.querySelectorAll(".tm button")].find(b => b.textContent === text).click();
   const barText = () => shadow.querySelector(".usage-summary").textContent;
   assert.equal(shadow.querySelectorAll(".tm nav button").length, 4);
+  const totalCard = () => shadow.querySelector(".tm-card:last-child").textContent;
+  assert.match(totalCard(), /1 次请求.*总耗时 62分03秒\+/, "stop advancing after a minute without a sample");
+  clickLabel("轮次明细");
+  assert.equal(shadow.querySelector("td:nth-child(2)").textContent, "1分59秒+");
+  clickLabel("用量与费用");
+  Object.assign(execution, { running: false, durationMs: 3664000 });
+  Object.assign(turnLedger.history[0], { running: false, durationMs: 60000 });
+  sampleSpeed("42.5 tok/s");
+  assert.match(totalCard(), /总耗时 61分04秒$/, "use all rounds, not just visible history");
+  clickLabel("轮次明细");
+  assert.equal(shadow.querySelector("td:nth-child(2)").textContent, "1分00秒");
+  clickLabel("用量与费用");
   assert.doesNotMatch(barText(), /tok\/s/);
   const composer = document.querySelector(".composer-surface-chrome");
   const editable = composer.querySelector("[contenteditable]");
