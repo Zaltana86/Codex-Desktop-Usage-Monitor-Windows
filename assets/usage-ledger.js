@@ -80,6 +80,13 @@
     .tm-fields button{font-size:12px}
     .tm-actions strong{margin-right:auto}
     .tm-row{display:grid;grid-template-columns:auto 1.3fr 1.6fr repeat(4,1fr) auto;gap:6px;align-items:end;margin:10px 0}
+    .tm-row+.tm-row{border-top:1px solid var(--line);padding-top:10px}
+    .tm-row .tm-toggle{grid-column:1/-1;display:flex;align-items:center;gap:4px;cursor:pointer;width:fit-content}
+    .tm-row .tm-toggle input[type=checkbox]{margin-block:2px}
+    .tm-tier:not([hidden]){display:grid;grid-column:1/-1;grid-template-columns:1.35fr repeat(4,1fr);gap:8px;
+      padding:10px;background:var(--wash);border-radius:8px;align-items:end}
+    .tm-tier p{grid-column:1/-1;margin:0}
+    .tm-tier input{background:Canvas}
     .tm-row input[type=checkbox]{width:16px;height:16px;margin:8px 4px;cursor:pointer}
     .tm-row input{width:100%;display:block;margin-top:4px;color:CanvasText}
     .tm label{font-size:12px;color:var(--sub);min-width:0}
@@ -101,6 +108,8 @@
     :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary-item:first-child{grid-row:span 2}
     @media(max-width:500px){.tm nav button{padding:4px;font-size:12px}}
     @container(max-width:550px){
+      .tm-tier:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+      .tm-tier label:first-child{grid-column:1/-1}
       .tm-row{grid-template-columns:repeat(3,minmax(0,1fr))}.tm-card{padding:7px}.tm nav button{padding:4px 6px}
       .tm-card .tm-time{display:block}.tm-time::before{content:none}
     }
@@ -142,17 +151,36 @@
       const label = element("label", "启用");
       label.append(active);
       row.append(label);
-      for (const [id, title] of Object.entries({ name: "渠道名称", model: "模型 ID", ...types })) {
-        const field = element("label", title);
+      function field(id, title, value) {
+        const label = element("label", title);
         const input = element("input");
         input.name = id;
-        input.value = profile[id] ?? "";
+        input.value = value ?? "";
         input.maxLength = id === "model" ? 128 : id === "name" ? 64 : 16;
-        if (types[id]) input.inputMode = "decimal";
-        field.append(input);
-        row.append(field);
+        if (id === "threshold") input.inputMode = "numeric";
+        else if (types[id] || id.startsWith("tier_")) input.inputMode = "decimal";
+        label.append(input);
+        return label;
+      }
+      for (const [id, title] of Object.entries({ name: "渠道名称", model: "模型 ID", ...types })) {
+        row.append(field(id, title, profile[id]));
       }
       row.append(button("移除", () => { row.remove(); updateHint(); }));
+      const toggle = element("label", null, "tm-toggle");
+      const tiered = element("input");
+      tiered.type = "checkbox";
+      tiered.name = "tiered";
+      tiered.checked = Boolean(profile.tier);
+      toggle.append(tiered, "阶梯计费");
+      const tier = element("div", null, "tm-tier");
+      tier.hidden = !tiered.checked;
+      tiered.onchange = () => { tier.hidden = !tiered.checked; };
+      tier.append(field("threshold", "输入阈值（Token）", profile.tier?.threshold ?? 272000));
+      for (const [id, title] of Object.entries(types)) {
+        tier.append(field("tier_" + id, "二档" + title, profile.tier?.[id]));
+      }
+      tier.append(element("p", "单次普通输入与缓存读取之和超过阈值时，整笔按二档计费。请按实际分组填写两档单价。"));
+      row.append(toggle, tier);
       rows.append(row);
     }
     config.rules.forEach(add);
@@ -184,8 +212,17 @@
     const actions = element("div", null, "tm-actions");
     const message = element("p", registry.pricingStore.error(), "error");
     message.setAttribute("role", "alert");
-    const draftRules = () => Array.from(rows.children, row =>
-      Object.fromEntries([...row.querySelectorAll("input")].map(input => [input.name, input.type === "checkbox" ? input.checked : input.value])));
+    const draftRules = () => Array.from(rows.children, row => {
+      const read = name => row.querySelector("[name=" + name + "]").value;
+      const rule = { active: row.querySelector("[name=active]").checked, name: read("name"), model: read("model") };
+      for (const key of Object.keys(types)) rule[key] = read(key);
+      if (row.querySelector("[name=tiered]").checked) {
+        const limit = read("threshold").trim();
+        rule.tier = { threshold: /^\d+$/.test(limit) ? Number(limit) : null };
+        for (const key of Object.keys(types)) rule.tier[key] = read("tier_" + key);
+      }
+      return rule;
+    });
     const draft = () => JSON.stringify([draftRules(), fields, enabled.checked]);
     const original = draft();
     const submit = button("保存并重算", async () => {
@@ -193,9 +230,14 @@
         message.textContent = "其他窗口已更新配置，请取消并重新打开计费设置。";
         return;
       }
-      const prices = validate(draftRules());
+      const rules = draftRules();
+      if (rules.some(({ tier }) => tier && (!Number.isSafeInteger(tier.threshold) || tier.threshold <= 0))) {
+        message.textContent = "输入阈值须为正整数，例如 272000。";
+        return;
+      }
+      const prices = validate(rules);
       if (!prices || !fields.length) {
-        message.textContent = !prices ? "请填写渠道和模型，每个模型只启用一个渠道。单价须为非负数，最多 6 位小数。" : "请至少选择一项状态栏指标。";
+        message.textContent = !prices ? "请填写渠道和模型，每个模型只启用一个渠道。请填全各档单价，须为非负数，最多 6 位小数。" : "请至少选择一项状态栏指标。";
         return;
       }
       const controls = parent.querySelectorAll("input, button");
@@ -274,6 +316,9 @@
           card.append(label);
           panel.clock = { node: time };
         }
+        if (data.tierRequests != null && !data.incomplete && !data.tierUnavailable) {
+          card.append(element("div", "二档 " + number(data.tierRequests) + " 次请求"));
+        }
         cards.append(card);
       }
       parent.append(cards);
@@ -300,6 +345,7 @@
       ? "部分记录缺少分类，保留总量，相关分类与费用暂不显示。"
       : "部分记录缺少分类，保留总量，相关分类暂不显示。", "error"));
     if (!priced) return;
+    if (total.tierUnavailable && !total.incomplete) parent.append(element("p", "缺少逐笔用量，无法估算阶梯费用。", "error"));
     if (total.missing.length) parent.append(element("p", "请在计费设置中补充价格：" + total.missing.join("、"), "error"));
     const rates = new Set(ledger.total.map(row => config.profiles.find(p => p.model === row.model.toLowerCase()) ?? config.profiles.find(p => p.model === "*")));
     const names = [...rates].filter(Boolean).map(p => p.name + (p.model === "*" ? "（通用价）" : ""));

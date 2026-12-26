@@ -89,7 +89,7 @@ export async function createPricingStore(uiSettingsPath, windows = () => []) {
     flush: () => pending,
     async seed(session) {
       await enqueue(() => migrate(session));
-      return "window.__CODEX_MONITOR_PRICING__ = " + JSON.stringify({ value, error }) + ";\n";
+      return "window.__CODEX_MONITOR_PRICING__ = " + JSON.stringify({ value, error, supportsTiers: true }) + ";\n";
     },
     async attach(session) {
       session.pricingStore = this;

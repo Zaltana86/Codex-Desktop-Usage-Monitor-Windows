@@ -2,6 +2,16 @@
   const buckets = ["input", "cached", "output", "reasoning"];
   const clean = value => typeof value === "string" ? value.trim() : "";
 
+  function prices(source) {
+    const rates = {};
+    for (const bucket of buckets) {
+      const rate = clean(source?.[bucket]);
+      if (!/^(?:\d{1,9}(?:\.\d{1,6})?|\.\d{1,6})$/.test(rate)) return null;
+      rates[bucket] = rate.startsWith(".") ? "0" + rate : rate;
+    }
+    return rates;
+  }
+
   // One model-specific price per model, with an optional "*" fallback.
   function normalize(profiles) {
     if (!Array.isArray(profiles) || profiles.length > 20) return null;
@@ -12,11 +22,14 @@
       const model = clean(profile?.model).toLowerCase();
       if (!name || name.length > 64 || !model || model.length > 128 || seen.has(model)) return null;
       seen.add(model);
-      const normalized = { name, model };
-      for (const bucket of buckets) {
-        const rate = clean(profile[bucket]);
-        if (!/^(?:\d{1,9}(?:\.\d{1,6})?|\.\d{1,6})$/.test(rate)) return null;
-        normalized[bucket] = rate.startsWith(".") ? "0" + rate : rate;
+      const base = prices(profile);
+      if (!base) return null;
+      const normalized = { name, model, ...base };
+      if (profile.tier !== undefined) {
+        const threshold = profile.tier?.threshold;
+        const upper = prices(profile.tier);
+        if (!Number.isSafeInteger(threshold) || threshold <= 0 || !upper) return null;
+        normalized.tier = { threshold, ...upper };
       }
       result.push(normalized);
     }
@@ -51,6 +64,29 @@
   }
   const yuan = amount => Number(String(amount) + "e-12");
 
+  // Select a price for the entire request using inclusive input (cache already
+  // included). Sum counts before multiplying to keep BigInt work per model.
+  function upperUsage(row, threshold) {
+    if (row.requests === 1) return row.input > threshold ? row : null;
+    const high = { input: 0, cached: 0, output: 0, reasoning: 0, requests: 0 };
+    for (const [input, cached, output, reasoning] of row.samples) {
+      if (input <= threshold) continue;
+      high.input += input;
+      high.cached += cached;
+      high.output += output;
+      high.reasoning += reasoning;
+      high.requests++;
+    }
+    return high.requests ? high : null;
+  }
+
+  function netUsage(row) {
+    return {
+      input: row.input - row.cached, cached: row.cached,
+      output: row.output - row.reasoning, reasoning: row.reasoning,
+    };
+  }
+
   function calculate(rows, profiles) {
     const rates = new Map((normalize(profiles) ?? []).map(profile => [profile.model, profile]));
     const missing = new Set();
@@ -65,21 +101,34 @@
         missing.add(model);
         continue;
       }
-      const net = {
-        input: row.input - row.cached, cached: row.cached,
-        output: row.output - row.reasoning, reasoning: row.reasoning,
-      };
+      const net = netUsage(row);
       totals.requests += Number.isSafeInteger(row.requests) && row.requests > 0 ? row.requests : 0;
       totals.tokens += row.input + row.output;
-      if (!rate) missing.add(model);
+      for (const key of buckets) totals[key] += net[key];
+      if (!rate) {
+        missing.add(model);
+        continue;
+      }
+      let upper;
+      if (rate.tier) {
+        // Never guess a tier from a legacy multi-request total.
+        if (row.requests !== 1 && (!Array.isArray(row.samples) || row.samples.length !== row.requests)) {
+          totals.tierUnavailable = true;
+          continue;
+        }
+        const high = upperUsage(row, rate.tier.threshold);
+        totals.tierRequests = (totals.tierRequests ?? 0) + (high?.requests ?? 0);
+        if (high) upper = netUsage(high);
+      }
       for (const key of buckets) {
-        totals[key] += net[key];
-        if (rate) amounts[key] += BigInt(net[key]) * scaledRate(rate[key]);
+        const extra = upper?.[key] ?? 0;
+        amounts[key] += BigInt(net[key] - extra) * scaledRate(rate[key]);
+        if (extra) amounts[key] += BigInt(extra) * scaledRate(rate.tier[key]);
       }
     }
 
     // Never present a partially priced conversation as a complete estimate.
-    const priced = missing.size === 0;
+    const priced = missing.size === 0 && !totals.tierUnavailable;
     const fees = {};
     let sum = 0n;
     for (const key of buckets) {
@@ -91,7 +140,7 @@
 
   registry.pricing = Object.freeze({ normalize, validate, calculate });
 
-  let { value = null, error = "" } = window.__CODEX_MONITOR_PRICING__ || {};
+  let { value = null, error = "", supportsTiers = false } = window.__CODEX_MONITOR_PRICING__ || {};
   delete window.__CODEX_MONITOR_PRICING__;
   let pending;
   registry.pricingStore = Object.freeze({
@@ -101,6 +150,10 @@
       if (pending) throw new Error("正在保存计费设置，请稍候。");
       if (typeof window.__codexUsageMonitorSavePricing !== "function") {
         throw new Error("无法连接本地监视器，请从监视器快捷方式重新启动。");
+      }
+      // A surviving fixed-price backend accepts the save but strips tier fields.
+      if (!supportsTiers && settings.rules?.some(rule => rule.tier)) {
+        throw new Error("当前监视器后台不支持阶梯计费。请重新运行监视器快捷方式后再保存。");
       }
       const id = window.crypto.randomUUID();
       try {

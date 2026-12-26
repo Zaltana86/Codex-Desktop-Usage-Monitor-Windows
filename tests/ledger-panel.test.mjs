@@ -81,6 +81,37 @@ try {
   assert.equal(render()[2].metric.display, "¥1.2503");
   assert.match(el(".tm-main").textContent, /¥1.250300/);
   click("计费设置");
+  el("[name=tiered]").click();
+  assert.equal(el(".tm-tier").hidden, false);
+  assert.equal(el("[name=threshold]").value, "272000");
+  el("[name=threshold]").value = "1e2";
+  await save();
+  assert.match(el(".error").textContent, /阈值/);
+  el("[name=threshold]").value = "500000";
+  await save();
+  assert.match(el(".error").textContent, /各档单价/);
+  for (const [key, value] of Object.entries({ input: "2", cached: "0", output: "6", reasoning: "7" })) {
+    el("[name=tier_" + key + "]").value = value;
+  }
+  rows[0].samples = [[400000, 0, 40, 0], [600000, 0, 60, 0]];
+  await save();
+  assert.equal(render()[2].metric.display, "¥1.7005");
+  assert.match(el(".tm-card").textContent, /二档 1 次请求/);
+  click("轮次明细");
+  assert.match(el(".tm-main").textContent, /¥1.700480/);
+  click("计费设置");
+  assert.equal(el("[name=tiered]").checked, true);
+  assert.equal(el("[name=tier_reasoning]").value, "7");
+  el("[name=threshold]").value = "600000";
+  await save();
+  assert.equal(render()[2].metric.display, "¥1.2503");
+  assert.match(el(".tm-card").textContent, /二档 0 次请求/);
+  click("计费设置");
+  el("[name=tiered]").click();
+  await save();
+  assert.equal(stored.rules[0].tier, undefined);
+  assert.doesNotMatch(el(".tm-card").textContent, /二档/);
+  click("计费设置");
   const previous = stored;
   stored = { ...stored, rules: [{ ...stored.rules[0], input: "9" }] };
   render();

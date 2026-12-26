@@ -107,3 +107,28 @@ test("an unreadable configuration is never replaced with defaults", async t => {
   await assert.rejects(a.ui.save(config), /无法读取/);
   assert.equal(await fs.readFile(file, "utf8"), "{broken");
 });
+
+test("a new panel never sends tiered settings to a fixed-price backend", async t => {
+  const { window } = new JSDOM("", { runScripts: "outside-only" });
+  t.after(() => window.close());
+  window.__CODEX_MONITOR_PRICING__ = { value: config, error: "" };
+  let writes = 0;
+  window.__codexUsageMonitorSavePricing = () => { writes++; throw new Error("legacy write"); };
+  window.eval(source);
+  const ui = window.__CODEX_USAGE_MONITOR_MODULES__.pricingStore;
+  const tier = { threshold: 272000, input: "2", cached: "0", output: "5", reasoning: "5" };
+  await assert.rejects(ui.save({ ...config, rules: [{ ...rate, tier }] }), /后台.*阶梯/);
+  assert.equal(writes, 0);
+  assert.deepEqual(ui.read(), config);
+});
+
+test("optional tier persists across restarts and invalid edits preserve the previous rates", async t => {
+  const { open, connect, disk } = await fixture(t);
+  const a = await connect(await open());
+  const tier = { threshold: 272000, input: "2", cached: "0.125", output: "5", reasoning: "6" };
+  const saved = { ...config, rules: [{ ...rate, tier }] };
+  await a.ui.save(saved);
+  assert.deepEqual((await connect(await open())).read(), saved);
+  await assert.rejects(a.ui.save({ ...config, rules: [{ ...rate, tier: { ...tier, threshold: 0 } }] }), /无法保存/);
+  assert.deepEqual(await disk(), saved);
+});

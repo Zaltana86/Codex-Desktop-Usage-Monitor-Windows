@@ -69,6 +69,8 @@ try {
   assert.deepEqual(second.current, [first.current[0]]);
   assert.equal(second.total[0].requests, 2);
   assert.equal(second.total[0].cached, 120);
+  assert.deepEqual(second.total[0].samples, [[80, 60, 5, 2], [80, 60, 5, 2]],
+    "preserve response boundaries across snapshot pairing and deduplication");
   assert.deepEqual(second.history.map(turn => turn.number), [2, 1]);
   await tracker.stop();
   tracker = createTracker();

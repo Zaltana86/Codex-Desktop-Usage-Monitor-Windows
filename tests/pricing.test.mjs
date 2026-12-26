@@ -57,3 +57,33 @@ test("settings reject ambiguous or invalid rates and duplicate model overrides",
   assert.equal(normalize(Array.from({ length: 21 }, (_, i) => ({ ...rate, model: String(i) }))), null);
   assert.equal(normalize([]).length, 0);
 });
+
+const tier = { threshold: 272000, input: "1.04", cached: "0.052", output: "3.9", reasoning: "3.9" };
+const astra = { name: "Example", model: "*", input: "0.52", cached: "0.026", output: "2.6", reasoning: "2.6", tier };
+
+test("tier applies to the whole request above the inclusive input limit, including cache", () => {
+  const edge = { ...usage, requests: 1, input: 272000, cached: 260000, output: 1000, reasoning: 300 };
+  const above = { ...edge, input: 272001 };
+  const mixed = { ...edge, input: 544001, cached: 520000, output: 2000, reasoning: 600, requests: 2,
+    samples: [[272000, 260000, 1000, 300], [272001, 260000, 1000, 300]] };
+  assert.equal(calculate([edge], [astra]).cost, 0.0156);
+  assert.equal(calculate([above], [astra]).cost, 0.02990104);
+  const bill = calculate([mixed], [astra]);
+  assert.equal(bill.cost, 0.04550104);
+  assert.equal(bill.tierRequests, 1);
+  assert.equal(bill.requests, 2);
+  assert.equal(bill.tokens, 546001);
+  assert.equal(calculate([mixed], [{ ...astra, tier: { ...tier, threshold: 272001 } }]).cost, 0.03120052);
+  assert.equal(calculate([mixed], [astra, rate]).cost, calculate([mixed], [rate]).cost);
+  assert.equal(calculate([{ ...mixed, samples: undefined }], [astra]).cost, null);
+  assert.equal(calculate([above], [{ ...astra, tier: { ...tier, reasoning: "0" } }]).fees.reasoning, 0);
+});
+
+test("incomplete or invalid tiers cannot revert silently to flat prices", () => {
+  for (const threshold of [0, -1, 0.5, "1e2", NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(normalize([{ ...astra, tier: { ...tier, threshold } }]), null);
+  }
+  for (const input of ["", "-1", "1.1234567", undefined]) {
+    assert.equal(normalize([{ ...astra, tier: { ...tier, input } }]), null);
+  }
+});

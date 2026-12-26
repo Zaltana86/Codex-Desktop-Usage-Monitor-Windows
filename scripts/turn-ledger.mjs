@@ -18,13 +18,21 @@ function addRow(map, usage) {
   if (input == null || output == null || input < 0 || output < 0 || input + output !== usage.tokens) {
     // Older counters sometimes carry only the total. Do not silently charge these as input.
     row.incomplete = true;
+    delete row.samples;
     row.unclassified = (row.unclassified ?? 0) + usage.tokens;
     return;
   }
-  row.input += input;
-  row.output += output;
   if ((cached == null && input > 0) || (reasoning == null && output > 0)
     || cached > input || reasoning > output) row.incomplete = true;
+  // The renderer can change thresholds without replaying logs. Only multi-request
+  // rows need tuples [total input, cached input, total output, reasoning output].
+  if (row.incomplete) delete row.samples;
+  else if (row.requests > 1) {
+    row.samples ??= [[row.input, row.cached, row.output, row.reasoning]];
+    row.samples.push([input, cached ?? 0, output, reasoning ?? 0]);
+  }
+  row.input += input;
+  row.output += output;
   if (cached <= input) row.cached += cached ?? 0;
   if (reasoning <= output) row.reasoning += reasoning ?? 0;
 }
