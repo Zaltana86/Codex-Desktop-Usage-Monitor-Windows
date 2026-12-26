@@ -18,7 +18,7 @@ function Test-RecoveryOwner($state = (Get-CodexUsageState)) {
 }
 
 # A surviving monitor can reconnect without the launcher. Serialize with
-# start-monitor.ps1 and update only the desktop for the still-current owner.
+# start-monitor.ps1 and check ownership before refreshing either runtime or identity.
 function Update-ReconnectedDesktop {
   $mutex = [Threading.Mutex]::new($false, 'Local\CodexUsageMonitor')
   $locked = $false
@@ -30,6 +30,11 @@ function Update-ReconnectedDesktop {
     if (!(Test-RecoveryOwner $state) -or $state.startupPhase -ne 'ready') { return 'superseded' }
     $desktop = Get-CodexUsageUpdateIdentity $Port
     if (!$desktop -or !(Test-CodexUsageCdpPort $Port)) { return 'identity-unavailable' }
+    if (!(Test-CodexUsageCurrentRuntime $state (Get-CodexUsageRuntimeFingerprint))) {
+      # Same-thread startup re-enters the mutex and owns all subsequent state writes.
+      Connect-RecoveredMonitor $Port
+      return 'runtime-refresh-requested'
+    }
     if ($state.desktop -and $state.desktop.processId -eq $desktop.processId -and
         $state.desktop.version -eq $desktop.version) { return 'identity-current' }
     $state.desktop = $desktop

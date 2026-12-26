@@ -27,7 +27,7 @@ if ($SelfTest) {
   $injectorPath = Join-Path $PSScriptRoot 'injector.mjs'
   $injectorProcess = [pscustomobject]@{ ProcessId = 42; InjectorPath = $injectorPath }
   $legacyState = [pscustomobject]@{ injectorPid = 42; injectorPath = $injectorPath }
-  $currentState = [pscustomobject]@{ injectorPid = 42; injectorPath = $injectorPath; runtimeVersion = $CodexUsageVersion }
+  $currentState = [pscustomobject]@{ injectorPid = 42; injectorPath = $injectorPath; runtimeVersion = $CodexUsageVersion; runtimeFingerprint = Get-CodexUsageRuntimeFingerprint }
   if (Test-CodexUsageReusableInjector $legacyState $injectorProcess $injectorPath) { throw '旧版状态不应复用新版监视器进程。' }
   if (-not (Test-CodexUsageReusableInjector $currentState $injectorProcess $injectorPath)) { throw '当前版本状态应允许复用监视器进程。' }
   $testListener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)

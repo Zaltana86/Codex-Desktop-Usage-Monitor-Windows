@@ -170,6 +170,10 @@ Assert-Startup ($script:stoppedStartupPids.Count -eq 0) 'A candidate that exits 
 
 $testPath = 'C:\test\new\scripts\injector.mjs'
 $pending = [pscustomobject]@{ injectorPid = 102; injectorPath = $testPath; runtimeVersion = $CodexUsageVersion; startupPhase = 'waiting-ui' }
+Assert-Startup (-not (Test-CodexUsageReusableInjector $pending $script:startupProcesses[102] $testPath)) 'Legacy state cannot prove the loaded pricing code matches.'
+$pending | Add-Member NoteProperty runtimeFingerprint 'old'
+Assert-Startup (-not (Test-CodexUsageReusableInjector $pending $script:startupProcesses[102] $testPath)) 'Same version with different runtime code must be replaced.'
+$pending.runtimeFingerprint = Get-CodexUsageRuntimeFingerprint
 Assert-Startup (Test-CodexUsageReusableInjector $pending $script:startupProcesses[102] $testPath) 'Repeated shortcut launches must reuse the matching waiting daemon.'
 
 # Parse and execute the actual verification wrapper with a mocked child runner.

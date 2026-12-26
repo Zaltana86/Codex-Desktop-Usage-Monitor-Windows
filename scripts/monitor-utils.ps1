@@ -756,15 +756,38 @@ function Get-CodexUsageInjectorById([int]$ProcessId) {
   return Get-CodexUsageInjectorProcesses | Where-Object { $_.ProcessId -eq $ProcessId } | Select-Object -First 1
 }
 
-function Test-CodexUsageReusableInjector($State, $InjectorProcess, [string]$InjectorPath) {
+# Node keeps the pricing and ledger modules in memory while the renderer reloads
+# assets from disk. Check both sides at startup/reconnect, never on every poll.
+function Get-CodexUsageRuntimeFingerprint {
+  $files = @(
+    'scripts/injector.mjs', 'scripts/desktop-recovery.mjs', 'scripts/usage-client.mjs',
+    'scripts/turn-ledger.mjs', 'scripts/pricing-settings.mjs',
+    'assets/usage-pricing.cjs', 'assets/usage-ledger.js', 'assets/usage-inject.js'
+  )
+  $hashes = foreach ($file in $files) {
+    (Get-FileHash -LiteralPath (Join-Path $CodexUsageRoot $file) -Algorithm SHA256 -ErrorAction Stop).Hash
+  }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    return [BitConverter]::ToString($sha.ComputeHash($CodexUsageUtf8.GetBytes($hashes -join ''))).Replace('-', '')
+  } finally { $sha.Dispose() }
+}
+
+function Test-CodexUsageCurrentRuntime($State, [string]$Fingerprint) {
+  return $State -and $State.PSObject.Properties['runtimeVersion'] -and
+    $State.runtimeVersion -eq $CodexUsageVersion -and
+    $State.PSObject.Properties['runtimeFingerprint'] -and $Fingerprint -and
+    $State.runtimeFingerprint -eq $Fingerprint
+}
+
+function Test-CodexUsageReusableInjector($State, $InjectorProcess, [string]$InjectorPath, [string]$Fingerprint = (Get-CodexUsageRuntimeFingerprint)) {
   if (-not $State -or -not $InjectorProcess -or -not $InjectorPath) { return $false }
   $statePid = if ($State.PSObject.Properties['injectorPid']) { [int]$State.injectorPid } else { 0 }
   $statePath = if ($State.PSObject.Properties['injectorPath']) { [string]$State.injectorPath } else { '' }
-  $stateVersion = if ($State.PSObject.Properties['runtimeVersion']) { [string]$State.runtimeVersion } else { '' }
   return $InjectorProcess.ProcessId -eq $statePid -and
     $InjectorProcess.InjectorPath -eq $InjectorPath -and
     $statePath -eq $InjectorPath -and
-    $stateVersion -eq $CodexUsageVersion
+    (Test-CodexUsageCurrentRuntime $State $Fingerprint)
 }
 
 function Get-CodexUsageTargets([int]$Port) {

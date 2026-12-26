@@ -241,17 +241,26 @@ Check-Recovery 'expired'
 $RefreshIdentity=$true
 $refreshState=Get-CodexUsageState
 $refreshState | Add-Member NoteProperty startupPhase 'ready'
+$refreshState | Add-Member NoteProperty runtimeVersion $CodexUsageVersion
+$connected=0
 $writes=0
 function Get-CodexUsageState { return $refreshState }
 function Test-CodexUsageCdpPort($Port) { return $script:portReady }
 function Get-CodexUsageUpdateIdentity($Port) { return @{processId=43;version='2.0.0.0'} }
 function Write-CodexUsageState($State) { $script:writes++ }
 $portReady=$false
-if ((Update-ReconnectedDesktop) -ne 'identity-unavailable' -or $writes) { throw 'Unavailable port overwrote state.' }
+if ((Update-ReconnectedDesktop) -ne 'identity-unavailable' -or $writes -or $connected) { throw 'Unavailable port changed the monitor.' }
 $portReady=$true
+if ((Update-ReconnectedDesktop) -ne 'runtime-refresh-requested' -or $connected -ne $Port -or $writes) { throw 'Legacy runtime survived reconnect.' }
+$connected=0
+$refreshState | Add-Member NoteProperty runtimeFingerprint (Get-CodexUsageRuntimeFingerprint)
 if ((Update-ReconnectedDesktop) -ne 'identity-refreshed pid=43 version=2.0.0.0' -or
     $writes -ne 1 -or $refreshState.desktop.processId -ne 43 -or $refreshState.desktop.version -ne '2.0.0.0') { throw 'Missing desktop refresh.' }
 if ((Update-ReconnectedDesktop) -ne 'identity-current' -or $writes -ne 1) { throw 'Duplicate desktop write.' }
+if ($connected) { throw 'Matching runtime should stay connected.' }
+$refreshState.runtimeFingerprint='old'
+if ((Update-ReconnectedDesktop) -ne 'runtime-refresh-requested' -or $connected -ne $Port -or $writes -ne 1) { throw 'Current desktop hid stale code.' }
+$connected=0
 $refreshState.injectorPid=999
-if ((Update-ReconnectedDesktop) -ne 'superseded' -or $writes -ne 1) { throw 'Stale owner wrote identity.' }
+if ((Update-ReconnectedDesktop) -ne 'superseded' -or $writes -ne 1 -or $connected) { throw 'Stale owner wrote identity.' }
 Write-Host 'PASS: desktop update handoff, port reuse, idle checks, cancellation and graceful restart.'

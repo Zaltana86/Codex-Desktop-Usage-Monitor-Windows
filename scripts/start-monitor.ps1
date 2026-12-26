@@ -72,7 +72,8 @@ $currentInjectorPath = [IO.Path]::GetFullPath($injector)
 $owned = @(Get-CodexUsageInjectorProcesses)
 $ownedOnPort = @($owned | Where-Object { $_.Port -eq $Port })
 $state = Get-CodexUsageState
-$reusable = @($ownedOnPort | Where-Object { Test-CodexUsageReusableInjector $state $_ $currentInjectorPath })
+$runtimeFingerprint = Get-CodexUsageRuntimeFingerprint
+$reusable = @($ownedOnPort | Where-Object { Test-CodexUsageReusableInjector $state $_ $currentInjectorPath $runtimeFingerprint })
 if (-not $Replace) {
   foreach ($candidate in $reusable) {
     $candidateVerified = Test-MonitorInjection $Port $candidate.ProcessId
@@ -126,6 +127,7 @@ try {
   Write-CodexUsageState ([ordered]@{
     schemaVersion = 2
     runtimeVersion = $CodexUsageVersion
+    runtimeFingerprint = $runtimeFingerprint
     desktop = Get-CodexUsageUpdateIdentity $Port
     port = $Port
     injectorPid = $daemon.Id
