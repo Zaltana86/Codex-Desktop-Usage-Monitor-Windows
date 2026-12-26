@@ -1849,7 +1849,8 @@
       refreshRing.hidden = !settings.countdownVisualization;
       refreshRing.title = t("refreshHint");
     }
-    const ledgerItems = modules.ledgerPanel?.render(host, usage.currentThreadId && usage.sources.session?.turnLedger, () => renderAll(true));
+    const ledgerItems = modules.ledgerPanel?.render(host, usage.currentThreadId && usage.sources.session?.turnLedger,
+      () => renderAll(true), value?.home);
     const summaryRoot = shadow.querySelector(".usage-summary-items");
     if (summaryRoot) {
       const items = ledgerItems || (selected.length ? selected : [{ source: null, metric: { display: t("usageUnavailable") } }]);
@@ -2526,8 +2527,9 @@
       waitingForThread = id ? id !== latest.currentThreadId : !refresh;
     }
     if (!waitingForThread) state.usage = latest;
-    else if (refresh || previous === latest) {
-      state.usage = { ...latest, currentThreadId: null, autoResume: null,
+    else if (refresh || previous === latest || previous.home !== placement.home) {
+      // Only a confirmed Home composer starts at zero. A pending thread can have prior usage.
+      state.usage = { ...latest, home: placement.home, currentThreadId: null, autoResume: null,
         sources: { ...latest.sources, session: emptySession } };
     }
     const existing = state.host;

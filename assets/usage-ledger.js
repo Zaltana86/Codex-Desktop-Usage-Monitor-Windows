@@ -16,6 +16,7 @@
     : value > 0 && value < 10 ** -places ? "<¥" + (10 ** -places).toFixed(places) : "¥" + value.toFixed(places);
   const number = value => value.toLocaleString("en-US");
   const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+  const speed = rate => Number.isFinite(rate) ? rate.toFixed(1) + " tok/s" : "—";
   const hit = bill => !bill.incomplete && (bill.input + bill.cached) ? (100 * bill.cached / (bill.input + bill.cached)).toFixed(1) + "%" : "—";
   const count = (data, id, format = number) => data.incomplete ? "—" : format(data[id]);
   const element = (tag, text, cls) => {
@@ -45,9 +46,15 @@
     .tm nav{display:flex;gap:3px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
     .tm nav button{border:0;font-weight:600}
     .tm nav button:last-child{margin-left:auto}
-    .tm-main{container-type:inline-size;padding:12px 4px 2px;max-height:min(56vh,480px);overflow:auto;overscroll-behavior:contain}
+    .tm-main,.tm-original{box-sizing:border-box;height:min(56vh,480px);overflow:auto;overscroll-behavior:contain}
+    .tm-main{container-type:inline-size;padding:12px 4px 2px}
+    .tm-original{padding-top:12px}
     .tm-main:empty{display:none}
     .tm p{margin:8px 0 0;color:var(--sub);font-size:12px;overflow-wrap:anywhere}
+    .tm-reading{display:flex;align-items:baseline;gap:0 12px;flex-wrap:wrap}
+    .tm-reading span:first-child{min-width:7em}
+    .tm-reading span:nth-child(2){min-width:8em}
+    .tm-reading span:last-child{white-space:nowrap}
     .tm .error{color:light-dark(#a93418,#ffad97)}
     .tm-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .tm-card{border:1px solid var(--line);padding:11px 14px;border-radius:10px;overflow-wrap:anywhere}
@@ -68,23 +75,21 @@
     .tm-row input{width:100%;display:block;margin-top:4px;color:CanvasText}
     .tm label{font-size:12px;color:var(--sub);min-width:0}
     .tm label input[type=checkbox]{accent-color:var(--accent);vertical-align:middle}
-    :host([data-ledger-open=true]) .usage-columns,:host([data-ledger-open=true]) .usage-activity{display:none!important}
-    :host([data-ledger-open=true]) .usage-popover{border-radius:14px;color:CanvasText}
-    :host([data-ledger-bar=true]) .usage-summary{color:CanvasText}
-    :host([data-ledger-open=false]) .tm nav{margin-bottom:10px}
+    :host([data-ledger-open=true]) .tm-original,:host([data-history-open=true]) .tm-original{display:none}
+    :host(:not([data-history-open=true])) .usage-popover{border-radius:14px;color:CanvasText}
+    :host([data-ledger-bar=true]) .usage-summary{color:CanvasText;font-size:clamp(11px,calc(var(--usage-font-size,13px) - 1px),12px)}
     :host([data-ledger-bar=true][data-backend=disconnected]) .usage-summary-items{display:none}
     :host([data-ledger-bar=true]) .usage-summary-items{display:flex;overflow-x:auto;scrollbar-width:none;transform:none;width:auto;gap:0}
-    :host([data-ledger-bar=true]) .usage-summary-item{flex:none;padding:0 5px;font-weight:500;font-size:inherit}
+    :host([data-ledger-bar=true]) .usage-summary-item{flex:none;padding:0 5px;font-weight:400;font-size:inherit}
     :host([data-ledger-bar=true]) .usage-summary-item::before{display:none}
-    :host([data-ledger-bar=true]) .usage-summary-item[data-metric=number]{color:light-dark(#087456,#64dcba);font-weight:650}
+    :host([data-ledger-bar=true]) .usage-summary-item[data-metric=number]{color:light-dark(#087456,#64dcba);font-weight:600}
     :host([data-ledger-bar=true]) .usage-summary-item[data-metric=total]{border-left:1px solid color-mix(in srgb,currentColor 20%,transparent);padding-left:9px}
-    :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary{height:34px;padding:1px 3px}
-    :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary-items{display:grid;grid-template-columns:auto auto auto;grid-template-rows:repeat(2,15px);font-size:11px}
-    :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary-item{padding-inline:3px;border:0}
+    :host([data-ledger-grid=true][data-ledger-wrap=true]) .usage-summary{height:34px;padding:1px 3px}
+    :host([data-ledger-grid=true][data-ledger-wrap=true]) .usage-summary-items{display:grid;grid-template-columns:repeat(var(--tm-cols),max-content);grid-template-rows:repeat(2,15px);font-size:11px}
+    :host([data-ledger-grid=true][data-ledger-wrap=true]) .usage-summary-item{padding-inline:3px;border:0}
+    :host([data-ledger-grid=true][data-compact=true]) .usage-summary-items{font-size:10px}
+    :host([data-ledger-grid=true][data-compact=true]) .usage-summary-item[data-metric]{padding-inline:1px}
     :host([data-ledger-standard=true][data-ledger-wrap=true]) .usage-summary-item:first-child{grid-row:span 2}
-    :host([data-ledger-speed=true][data-ledger-wrap=true]) .usage-summary{height:34px;padding:1px 3px}
-    :host([data-ledger-speed=true][data-ledger-wrap=true]) .usage-summary-items{display:grid;grid-template-columns:repeat(var(--tm-cols),max-content);grid-template-rows:repeat(2,15px);grid-auto-flow:row;font-size:11px}
-    :host([data-ledger-speed=true][data-ledger-wrap=true]) .usage-summary-item{padding-inline:3px;border:0}
     @media(max-width:500px){.tm nav button{padding:4px;font-size:12px}}
     @container(max-width:550px){.tm-row{grid-template-columns:repeat(3,minmax(0,1fr))}.tm-card{padding:7px}.tm nav button{padding:4px 6px}}
   `;
@@ -220,7 +225,7 @@
       turn: "本轮 " + short.format(current.tokens), turnCost: money(current.cost, 4),
       total: "累计 " + short.format(total.tokens), cost: money(total.cost, 4),
       hit: "命中 " + hit(total),
-      speed: Number.isFinite(ledger.averageSpeed) ? ledger.averageSpeed.toFixed(1) + " tok/s" : "—",
+      speed: speed(ledger.averageSpeed),
     };
     for (const id of Object.keys(types)) values[id] = types[id] + " " + count(total, id, short.format);
     return { ledger, current, total, turn, bill, values };
@@ -259,8 +264,14 @@
         table(parent, ["已含子 Agent", ...columns],
           [["子任务小计", ...pair(number(child.tokens), money(child.cost)), ...pair(number(all.tokens), money(all.cost))]]);
       }
-      parent.append(element("p", "本轮平均输出速度　" + view.values.speed));
-      parent.append(element("p", "缓存命中率　 本轮 " + hit(current) + "　 ·　 累计 " + hit(total)));
+      for (const [label, value, aggregate] of [
+        ["Token 输出速度", view.values.speed, "会话平均 " + speed(ledger.sessionAverageSpeed)],
+        ["缓存命中率", hit(current), "累计 " + hit(total)],
+      ]) {
+        const row = element("p", null, "tm-reading");
+        row.append(element("span", label), element("span", "本轮 " + value), element("span", "·　" + aggregate));
+        parent.append(row);
+      }
     }
     if (ledger.unassigned) parent.append(element("p", "有 " + number(ledger.unassigned) + " 个子任务 Token 未匹配到有效轮次，仅计入会话累计。"));
     if (total.incomplete) parent.append(element("p", priced
@@ -283,6 +294,7 @@
       panel.tab = index;
       panel.signature = null;
       body.replaceChildren();
+      body.scrollTop = body.scrollLeft = 0;
       redraw();
     }
     ["用量与费用", "轮次明细", "计费设置", "原版面板"].forEach((label, index) => {
@@ -297,25 +309,35 @@
       event.stopPropagation();
     });
     root.addEventListener("change", event => event.stopPropagation());
-    host.shadowRoot.querySelector(".usage-columns").before(root);
+    const columns = host.shadowRoot.querySelector(".usage-columns");
+    const original = element("div", null, "tm-original");
+    columns.before(root, original);
+    original.append(columns);
     panel.reset = () => change(0);
     panels.set(host, panel);
     return panel;
   }
 
-  function render(host, ledger, redraw) {
+  // Home has no ledger. Keep zeroes in the bar only, without creating a turn or a speed sample.
+  const homeValues = {
+    number: "第 0 轮", requests: "0 次请求", turn: "本轮 0K", total: "累计 0K",
+    turnCost: money(0, 4), cost: money(0, 4), hit: "命中 0.0%", speed: "0.0 tok/s",
+    ...Object.fromEntries(Object.entries(types).map(([id, label]) => [id, label + " 0K"])),
+  };
+  function render(host, ledger, redraw, home = false) {
     const config = read();
     const view = Array.isArray(ledger?.current) && Array.isArray(ledger?.total) && Array.isArray(ledger?.history)
       ? viewFor(ledger, config) : null;
     const panel = panels.get(host) || mount(host, redraw, config.enabled ? 0 : 3);
     const { nav, body, tab } = panel;
     const fields = config.visible;
-    const useBar = Boolean(view && config.enabled);
+    const values = home ? homeValues : view?.values;
+    const useBar = Boolean(values && config.enabled);
     host.dataset.ledgerBar = String(useBar);
     host.dataset.ledgerStandard = String(useBar && fields.join() === defaultFields.join());
-    const speedRow = useBar && fields.includes("speed") && fields.length > 3;
-    host.dataset.ledgerSpeed = String(speedRow);
-    if (speedRow) host.style.setProperty("--tm-cols", String(Math.ceil(fields.length / 2)));
+    const grid = useBar && fields.length > 3;
+    host.dataset.ledgerGrid = String(grid);
+    if (grid) host.style.setProperty("--tm-cols", String(Math.ceil(fields.length / 2)));
     host.dataset.ledgerOpen = String(tab !== 3);
     for (const [i, node] of [...nav.children].entries()) node.setAttribute("aria-pressed", String(tab === i));
     if (host.dataset.open === "true" && tab !== 3) {
@@ -337,7 +359,7 @@
     }
     return useBar ? fields.map(id => ({
       source: { id: "ledger", label: "会话估算" },
-      metric: { id, label: labels[id], value: view.values[id], display: view.values[id],
+      metric: { id, label: labels[id], value: values[id], display: values[id],
         ...(id === "speed" && { hint: "本轮主、子 Agent 按有效生成时长加权的平均速度" }) },
     })) : null;
   }

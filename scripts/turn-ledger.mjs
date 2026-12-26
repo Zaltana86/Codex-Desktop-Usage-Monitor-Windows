@@ -94,17 +94,23 @@ export function familyLedger(main, turns, outputRate) {
   const recent = new Map();
   const children = new Map();
   let unassigned = 0;
+  const latest = base?.number ?? 0;
+  let sessionTokens = main.ledgerIndex?.previousOutput?.tokens ?? 0;
+  let sessionMs = main.ledgerIndex?.previousOutput?.durationMs ?? 0;
   let generated = 0, milliseconds = 0;
-  function sample(samples) {
+  function sample(owner, samples) {
     const { tokens, durationMs } = outputRate(samples);
     if (durationMs > 0) {
-      generated += tokens;
-      milliseconds += durationMs;
+      sessionTokens += tokens;
+      sessionMs += durationMs;
+      if (owner === latest) {
+        generated += tokens;
+        milliseconds += durationMs;
+      }
     }
   }
-  const latest = base?.number ?? 0;
   const currentId = [...numbers.keys()].at(-1);
-  if (currentId) sample(main.samplesByTurn?.get(currentId) || []);
+  if (currentId) sample(latest, main.samplesByTurn?.get(currentId) || []);
   const endTimes = new Map();
   for (const [id, number] of numbers) endTimes.set(number, turns?.get(id)?.endAt ?? Infinity);
   return {
@@ -114,7 +120,7 @@ export function familyLedger(main, turns, outputRate) {
         const owner = numbers.get(turn.rootTurnId) ?? owners.get(turn.parentTurnId);
         if (owner) owners.set(id, owner);
       }
-      const samples = [];
+      const samplesByOwner = new Map();
       for (const [id, batch] of child?.ledgerIndex?.batches || []) {
         let owner = owners.get(id);
         // Some rollouts link the child only in a response record.
@@ -137,14 +143,16 @@ export function familyLedger(main, turns, outputRate) {
             addRow(recent.get(owner), event);
           }
         }
-        if (owner && owner === latest) {
+        if (owner) {
           for (const item of child.samplesByTurn?.get(id) || []) {
-            if (item.timestamp <= end) samples.push(item);
+            if (item.timestamp > end) continue;
+            if (!samplesByOwner.has(owner)) samplesByOwner.set(owner, []);
+            samplesByOwner.get(owner).push(item);
           }
         }
       }
-      // Merge overlapping intervals within one agent, never across agents.
-      if (samples.length) sample(samples);
+      // Merge overlapping intervals within one agent and parent turn only.
+      for (const [owner, samples] of samplesByOwner) sample(owner, samples);
     },
     finish() {
       if (!base && !children.size) return null;
@@ -162,6 +170,7 @@ export function familyLedger(main, turns, outputRate) {
         result.unassigned = unassigned;
       }
       if (milliseconds) result.averageSpeed = generated * 1000 / milliseconds;
+      if (sessionMs) result.sessionAverageSpeed = sessionTokens * 1000 / sessionMs;
       return result;
     },
   };

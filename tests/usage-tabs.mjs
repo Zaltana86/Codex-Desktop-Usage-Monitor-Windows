@@ -99,6 +99,29 @@ try {
   const barText = () => shadow.querySelector(".usage-summary").textContent;
   assert.equal(shadow.querySelectorAll(".tm nav button").length, 4);
   assert.doesNotMatch(barText(), /tok\/s/);
+  const composer = document.querySelector(".composer-surface-chrome");
+  const editable = composer.querySelector("[contenteditable]");
+  const barFields = () => [...shadow.querySelectorAll(".usage-summary-item")].map(item => item.textContent);
+  editable.setAttribute("aria-label", "Ask Codex");
+  editable.dataset.threadId = thread;
+  composer.dataset.composerPlacement = "home";
+  pricing.fields.push("requests");
+  state.ensure();
+  assert.deepEqual(barFields(), ["第 0 轮", "本轮 0K", "¥0.0000", "累计 0K", "¥0.0000", "0 次请求"]);
+  sampleSpeed("42.5 tok/s");
+  assert.equal(barFields()[0], "第 0 轮", "late samples from the previous chat stay hidden");
+  pricing.fields.pop();
+  composer.dataset.composerPlacement = "thread";
+  state.ensure();
+  assert.match(barText(), /第 7 轮.*¥4\.0000/);
+  const geometry = () => ["width", "shift", "scale", "bottom"].map(key =>
+    monitor.style.getPropertyValue("--usage-popover-" + key));
+  const initial = geometry();
+  for (const tab of ["轮次明细", "计费设置", "原版面板", "用量与费用"]) {
+    clickLabel(tab);
+    state.ensure();
+    assert.deepEqual(geometry(), initial, tab);
+  }
   clickLabel("计费设置");
   clickLabel("Token 输出速度");
   clickLabel("保存并重算");
@@ -110,6 +133,7 @@ try {
   assert.match(barText(), /51\.0 tok\/s/);
   assert.match(barText(), /第 7 轮.*¥4\.0000/);
   state.updateUsage({ currentThreadId: other });
+  assert.doesNotMatch(barText(), /第 0 轮/, "unavailable data for an existing thread is not a new conversation");
   assert.doesNotMatch(monitor.shadowRoot.querySelector(".usage-summary").textContent, /第 7 轮/);
   assert.doesNotMatch(barText(), /51\.0 tok\/s/);
   shadow.querySelector(".usage-summary").click();

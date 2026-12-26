@@ -34,6 +34,7 @@ try {
   };
   assert.equal(render()[0].metric.display, "第 7 轮");
   tokensOnly();
+  assert.match(el(".tm-main").textContent, /Token 输出速度\s*本轮 —\s*·\s*会话平均 —/);
   assert.match(el(".tm-card").textContent, /1,000,100 Token.*2 次请求/);
   click("轮次明细");
   assert.equal(el("td").textContent, "7");
@@ -107,8 +108,10 @@ try {
   await save();
   const child = [{ model: "child", input: 1000000, cached: 0, output: 0, reasoning: 0, requests: 1 }];
   const combined = [...rows, ...child];
-  data = { ...data, current: combined, total: combined, childCurrent: child, childTotal: child, averageSpeed: 12.5 };
+  data = { ...data, current: combined, total: combined, childCurrent: child, childTotal: child,
+    averageSpeed: 12.5, sessionAverageSpeed: 62.54 };
   assert.equal(render()[2].metric.display, "¥3.2500");
+  assert.match(el(".tm-main").textContent, /本轮 12\.5 tok\/s\s*·\s*会话平均 62\.5 tok\/s/);
   assert.match(el(".tm-main").textContent, /子任务小计.*¥1.250000.*12\.5 tok\/s/);
   click("计费设置");
   for (const active of shadow.querySelectorAll("[name=active]")) active.click();
@@ -145,9 +148,21 @@ try {
   await save();
   assert.deepEqual(fields(), ["speed"]);
   assert.equal(render()[0].metric.display, "12.5 tok/s");
+  data = { ...data, averageSpeed: undefined };
+  assert.equal(render()[0].metric.display, "—");
+  assert.match(el(".tm-main").textContent, /本轮 —\s*·\s*会话平均 62\.5 tok\/s/);
   data = null;
   assert.equal(render(), null);
   assert.equal(el(".tm-main").textContent, "等待当前会话的用量记录…");
+  const home = () => window.__CODEX_USAGE_MONITOR_MODULES__.ledgerPanel.render(host, null, render, true);
+  const homeFields = () => Array.from(home(), item => item.metric.display);
+  stored = null;
+  assert.deepEqual(homeFields(), ["第 0 轮", "本轮 0K", "累计 0K"]);
+  stored = { fields: ["requests", "speed", "hit", "input", "cost"], rules: [] };
+  assert.deepEqual(homeFields(), ["0 次请求", "0.0 tok/s", "命中 0.0%", "普通输入 0K"]);
+  stored.enabled = false;
+  assert.equal(home(), null, "original bar stays selected on Home");
+  assert.equal(render(), null);
   click("原版面板");
   assert.equal(host.dataset.ledgerOpen, "false");
   console.log("PASS: ledger navigation, empty channels, save errors, repricing and session reset");

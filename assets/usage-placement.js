@@ -290,8 +290,10 @@
     const columnCount = Math.max(columnWidths.length, Number.parseInt(host.dataset.columnCount, 10) || 0);
     while (columnWidths.length < columnCount) columnWidths.push(230);
     const columnWidthTotal = columnWidths.reduce((total, width) => total + width, 0);
-    const ledgerOpen = host.dataset.ledgerOpen === "true";
-    const historyOpen = ledgerOpen || host.dataset.historyOpen === "true";
+    const historyOpen = host.dataset.historyOpen === "true";
+    // The original columns share the tab frame, even when the ledger bar is disabled.
+    const tabbed = host.dataset.ledgerOpen !== undefined && !historyOpen;
+    const fixedFrame = tabbed || historyOpen;
     const viewportWidth = Math.max(1, window.innerWidth - 24);
     const barTop = Math.round(placementY);
     const barBottom = barTop + hostHeight;
@@ -299,12 +301,12 @@
     const above = barTop - panelGap - 12;
     const below = window.innerHeight - 12 - barBottom - panelGap;
     const availableHeight = Math.max(1, above, below);
-    const naturalWidth = ledgerOpen ? 646 : historyOpen ? 450 : columnWidthTotal + 40;
+    const naturalWidth = tabbed ? 646 : historyOpen ? 450 : columnWidthTotal + 40;
     const minColumnWidth = 155;
     const comparisonMinimum = 252;
     const comparisonExtra = historyOpen ? 0 : comparisonMinimum - minColumnWidth;
     const popover = host.shadowRoot?.querySelector(".usage-popover");
-    const post = !historyOpen && !popover?.hidden && popover?.querySelector(".usage-tibo-activity");
+    const post = !historyOpen && host.dataset.ledgerOpen !== "true" && !popover?.hidden && popover?.querySelector(".usage-tibo-activity");
     const body = post && post.querySelector(".usage-tibo-activity-text");
     const grid = post && post.closest(".usage-columns");
     const applyWidth = (width) => {
@@ -340,7 +342,7 @@
       return { width, height, scale: Math.min(1, viewportWidth / width, availableHeight / Math.max(1, height)) };
     };
     let fit = measureFit(Math.min(comparisonExtra ? Math.max(comparisonMinimum + 24, viewportWidth) : viewportWidth, naturalWidth));
-    if (!historyOpen && fit.scale < 0.75) {
+    if (!fixedFrame && fit.scale < 0.75) {
       // In short windows, an extra column can fit the content at a larger font size.
       for (let count = 2; count <= columnCount; count++) {
         const width = count * minColumnWidth + comparisonExtra + 24;
@@ -375,7 +377,7 @@
     host.style.setProperty("--usage-popover-bottom", `${barBottom - bottomEdge}px`);
     const desiredLeftExtension = -forecastWidth;
     const rightEdgeShift = window.innerWidth - 12 - placementX - popoverWidth * scale;
-    const popoverShift = Math.max(12 - placementX, historyOpen
+    const popoverShift = Math.max(12 - placementX, fixedFrame
       ? Math.min(-16, rightEdgeShift)
       : Math.min(desiredLeftExtension, rightEdgeShift) - 16);
     host.style.setProperty("--usage-popover-shift", `${popoverShift}px`);

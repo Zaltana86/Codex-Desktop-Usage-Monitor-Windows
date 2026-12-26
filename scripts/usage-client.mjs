@@ -1930,12 +1930,23 @@ export class LocalCodexTokenTracker {
     // An interrupted turn remains the latest ledger entry.
     const latestId = [...ledgerIndex.numbers.keys()].at(-1);
     const samplesByTurn = new Map();
+    // Keep only weighted totals for older main turns. Child samples still need
+    // their timestamps so a parent can enforce its own turn boundaries.
+    const previousOutput = { tokens: 0, durationMs: 0 };
     let shortBatch = false;
     for (const [id, m] of stats.messages) {
-      if (!stats.agent && id !== latestId && id !== last?.turnId && id !== active?.id) continue;
-      samplesByTurn.set(id, generationSamples(m.timing, stats.records?.get(id) || [], usageByTurn.get(id) || [],
-        id === last?.turnId ? () => { shortBatch = true; } : null));
+      const samples = generationSamples(m.timing, stats.records?.get(id) || [], usageByTurn.get(id) || [],
+        id === last?.turnId ? () => { shortBatch = true; } : null);
+      if (id !== latestId && ledgerIndex.numbers.has(id) && samples.length) {
+        const { tokens, durationMs } = outputRate(samples);
+        if (durationMs > 0) {
+          previousOutput.tokens += tokens;
+          previousOutput.durationMs += durationMs;
+        }
+      }
+      if (stats.agent || id === latestId || id === last?.turnId || id === active?.id) samplesByTurn.set(id, samples);
     }
+    ledgerIndex.previousOutput = previousOutput;
     if (live) live.samples = samplesByTurn.get(active.id) || [];
     const completed = (samplesByTurn.get(last?.turnId) || []).filter(s => s.timestamp <= last.timestamp);
     stats.view = { tokens: (stats.events.size || stats.records?.size) && Number.isSafeInteger(tokens) ? tokens : null,

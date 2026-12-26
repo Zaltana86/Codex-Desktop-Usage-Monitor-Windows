@@ -1625,6 +1625,45 @@ function timedReasoning(turn, start, end) {
       started_at_ms: start, completed_at_ms: end } });
 }
 
+// The session rate includes all measured turns, even after the first one
+// scrolls out of the 20-row ledger and the active turn has no reading yet.
+const sessionSpeedRoot = mkdtempSync(path.join(os.tmpdir(), "codex-session-speed-"));
+try {
+  const now = localNoonTimestamp(), at = now - 60_000, thread = uuidAt(at);
+  const file = path.join(sessionSpeedRoot, `rollout-${thread}.jsonl`);
+  const append = (...items) => appendFileSync(file, [...items, ""].join("\n"));
+  const first = uuidAt(at + 100), short = uuidAt(at + 12_000), latest = uuidAt(at + 25_000);
+  const options = { sessionRoot: sessionSpeedRoot, counterPath: null, now: () => now };
+  append(sessionMeta(at, thread, "openai"), taskStarted(at + 100, first),
+    timedReasoning(first, at + 500, at + 10_500),
+    tokenCountWithCache(at + 10_500, 1010, 1010, 10, 0, 10, 0, 1000),
+    taskComplete(at + 11_000, first), taskStarted(at + 12_000, short),
+    timedReasoning(short, at + 12_100, at + 12_300),
+    tokenCountWithCache(at + 12_300, 2020, 1010, 20, 0, 10, 0, 1000),
+    taskComplete(at + 12_500, short));
+  for (let i = 0; i < 20; i++) {
+    const time = at + 13_000 + i * 500, turn = uuidAt(time);
+    append(taskStarted(time, turn), taskComplete(time + 200, turn));
+  }
+  append(taskStarted(at + 25_000, latest));
+  const tracker = new LocalCodexTokenTracker(options);
+  tracker.setCurrentThreadId(thread);
+  const waiting = (await tracker.refresh()).turnLedger;
+  assert.equal(waiting.history.length, 20);
+  assert.equal(waiting.averageSpeed, undefined);
+  assert.equal(waiting.sessionAverageSpeed, 100, "only valid timed batches contribute");
+  append(timedReasoning(latest, at + 26_000, at + 56_000),
+    tokenCountWithCache(at + 56_000, 3530, 1510, 30, 0, 10, 0, 1500));
+  const live = (await tracker.refresh()).turnLedger;
+  assert.equal(live.averageSpeed, 50);
+  assert.equal(live.sessionAverageSpeed, 62.5, "2500 tokens / 40 generation seconds");
+  await tracker.stop();
+  const restored = new LocalCodexTokenTracker(options);
+  restored.setCurrentThreadId(thread);
+  assert.equal((await restored.refresh()).turnLedger.sessionAverageSpeed, 62.5);
+  await restored.stop();
+} finally { rmSync(sessionSpeedRoot, { recursive: true, force: true }); }
+
 // Reordered snapshots must retain chronological de-duplication, even when
 // a restored child replaces a previously observed timestamp in the same slot.
 {
@@ -2373,6 +2412,8 @@ try {
     tokenCountWithCache(t + 11400, 522_760, 5, 314, 110, 4, 0, 1));
   const family = (await tracker.refresh()).turnLedger;
   assert.equal(family.averageSpeed, 13, "two agents generate 26 tokens over two agent-seconds");
+  assert.equal(family.sessionAverageSpeed, (20 + 1 + 7 + 3 + 12 + 12 + 26) / 9,
+    "include the earlier turn's nested agents and weight parallel work by each agent's generation seconds");
   assert.equal(countLedger(family.current), 55);
   assert.equal(countLedger(family.history[1].rows), 165);
   const allReady = metrics(await tracker.refresh()).turnOutputSpeed;
@@ -2417,6 +2458,7 @@ try {
   restored.setCurrentThreadId(root);
   const reopened = await restored.refresh();
   assert.deepEqual(counts(reopened), counts(finished));
+  assert.equal(reopened.turnLedger.sessionAverageSpeed, family.sessionAverageSpeed);
   assert.equal(metrics(reopened).lastTurnTokens.value, "55+");
   assert.equal(reopened.todayTokens, 0);
   assert.equal(historyTotal(), finished.todayTokens);
