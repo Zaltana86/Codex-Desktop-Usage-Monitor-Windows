@@ -350,6 +350,10 @@ export function parseLocalTokenContextEvent(line) {
     const source = payload?.source;
     const spawn = source?.subagent?.thread_spawn;
     const agentParent = normalizeLocalId(spawn?.parent_thread_id);
+    // Review threads have their own usage but are not user-launched agents.
+    // A generic parent/fork or a low reasoning effort alone is not a review.
+    const reviewParent = !agentParent && (payload.thread_source === "guardian_review"
+      || source?.subagent?.other === "guardian") && normalizeLocalId(payload.parent_thread_id);
     const parentThreadId = normalizeLocalId(payload.parent_thread_id) || normalizeLocalId(payload.forked_from_id);
     const agentName = spawn?.agent_nickname || payload.agent_nickname || spawn?.agent_role || payload.agent_role;
     return {
@@ -357,6 +361,7 @@ export function parseLocalTokenContextEvent(line) {
       timestamp: Number.isFinite(timestamp) ? timestamp : null,
       sessionId: normalizeLocalId(payload?.id ?? payload?.session_id),
       parentThreadId,
+      ...(reviewParent && { reviewParent }),
       ...(agentParent ? {
         agentParent,
         agentName: typeof agentName === "string" ? agentName.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 48) : "",
@@ -805,19 +810,20 @@ function readSessionHeader(file, buffer) {
 }
 
 function indexSubagent(children, header) {
-  const { agentParent, sessionId, agentName } = header;
-  if (!agentParent || !sessionId || agentParent === sessionId) return;
-  if (!children.has(agentParent)) children.set(agentParent, new Map());
-  children.get(agentParent).set(sessionId, agentName);
+  const { agentParent, sessionId, agentName, reviewParent } = header;
+  const parent = agentParent || reviewParent;
+  if (!parent || !sessionId || parent === sessionId) return;
+  if (!children.has(parent)) children.set(parent, new Map());
+  children.get(parent).set(sessionId, { name: agentName, review: Boolean(reviewParent) });
 }
 
 function* descendants(children, roots) {
   const seen = new Set(roots);
   for (const parent of seen) {
-    for (const [id, name] of children.get(parent) || []) {
+    for (const [id, link] of children.get(parent) || []) {
       if (seen.has(id)) continue;
       seen.add(id);
-      yield { id, name };
+      yield { id, ...link };
     }
   }
 }
@@ -1595,10 +1601,11 @@ export class LocalCodexTokenTracker {
     let agentCount = 0, missingTiming = false;
     // Parents precede descendants, so parent-only attribution also works for
     // a nested agent, or when the user opens a child in its own window.
-    for (const { id, name } of descendants(this.sessionDiscovery.children, [threadId])) {
+    for (const { id, name, review } of descendants(this.sessionDiscovery.children, [threadId])) {
       const stats = this.turnCacheStats.get(id);
       const child = stats?.dirty ? this.taskTokenView(id) : stats?.view;
-      ledger.add(child, this.threadExecutions.get(id));
+      ledger.add(child, this.threadExecutions.get(id), review);
+      if (review) continue;
       result.subagents.push({ name, tokens: child?.tokens ?? null });
       addCacheUsage(result.cache, child?.cache);
       if (!speed) continue;
@@ -2041,7 +2048,7 @@ export class LocalCodexTokenTracker {
                     indexSubagent(this.sessionDiscovery.children, context);
                     this.sessionDiscovery.headers.set(filePath, { ...context, birthtimeMs: statSync(filePath).birthtimeMs });
                   }
-                  state.agentParent = context.agentParent;
+                  state.agentParent = context.agentParent || context.reviewParent;
                   state.executionThreadId = context.sessionId;
                   state.threadId = context.sessionId;
                   state.executionForked = context.forked;

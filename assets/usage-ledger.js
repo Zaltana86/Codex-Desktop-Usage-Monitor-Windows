@@ -180,7 +180,13 @@
         tier.append(field("tier_" + id, "二档" + title, profile.tier?.[id]));
       }
       tier.append(element("p", "单次普通输入与缓存读取之和超过阈值时，整笔按二档计费。请按实际分组填写两档单价。"));
-      row.append(toggle, tier);
+      const rounding = element("label", null, "tm-toggle");
+      const round = element("input");
+      round.type = "checkbox";
+      round.name = "roundPerRequest";
+      round.checked = Boolean(profile.roundPerRequest);
+      rounding.append(round, "逐笔舍入（每次请求的总费用四舍五入到 6 位小数后累加）");
+      row.append(toggle, tier, rounding);
       rows.append(row);
     }
     config.rules.forEach(add);
@@ -215,6 +221,7 @@
     const draftRules = () => Array.from(rows.children, row => {
       const read = name => row.querySelector("[name=" + name + "]").value;
       const rule = { active: row.querySelector("[name=active]").checked, name: read("name"), model: read("model") };
+      if (row.querySelector("[name=roundPerRequest]").checked) rule.roundPerRequest = true;
       for (const key of Object.keys(types)) rule[key] = read(key);
       if (row.querySelector("[name=tiered]").checked) {
         const limit = read("threshold").trim();
@@ -326,11 +333,16 @@
       const columns = [...pair("本轮 Token", "本轮费用"), ...pair("累计 Token", "累计费用")];
       table(parent, ["分类", ...columns],
         Object.entries(types).map(([id, title]) => [title, ...pair(count(current, id), money(current.fees[id])), ...pair(count(total, id), money(total.fees[id]))]));
-      if (ledger.childTotal?.length) {
-        const child = bill(ledger.childCurrent || []), all = bill(ledger.childTotal);
-        table(parent, ["已含子 Agent", ...columns],
-          [["子任务小计", ...pair(number(child.tokens), money(child.cost)), ...pair(number(all.tokens), money(all.cost))]]);
+      const subtotals = [];
+      for (const [label, turnRows, allRows] of [
+        ["子任务小计", ledger.childCurrent, ledger.childTotal],
+        ["安全审核", ledger.reviewCurrent, ledger.reviewTotal],
+      ]) {
+        if (!allRows?.length) continue;
+        const turn = bill(turnRows || []), all = bill(allRows);
+        subtotals.push([label, ...pair(number(turn.tokens), money(turn.cost)), ...pair(number(all.tokens), money(all.cost))]);
       }
+      if (subtotals.length) table(parent, ["已含明细", ...columns], subtotals);
       for (const [label, value, aggregate] of [
         ["Token 输出速度", view.values.speed, "会话平均 " + speed(ledger.sessionAverageSpeed)],
         ["缓存命中率", hit(current), "累计 " + hit(total)],
@@ -340,16 +352,20 @@
         parent.append(row);
       }
     }
-    if (ledger.unassigned) parent.append(element("p", "有 " + number(ledger.unassigned) + " 个子任务 Token 未匹配到有效轮次，仅计入会话累计。"));
+    if (ledger.unassigned) parent.append(element("p", "有 " + number(ledger.unassigned) + " 个 Token 未匹配到有效轮次，仅计入会话累计。"));
     if (total.incomplete) parent.append(element("p", priced
       ? "部分记录缺少分类，保留总量，相关分类与费用暂不显示。"
       : "部分记录缺少分类，保留总量，相关分类暂不显示。", "error"));
     if (!priced) return;
-    if (total.tierUnavailable && !total.incomplete) parent.append(element("p", "缺少逐笔用量，无法估算阶梯费用。", "error"));
+    if (total.roundingUnavailable && !total.incomplete) parent.append(element("p", "缺少逐笔用量，无法按请求舍入。", "error"));
+    else if (total.tierUnavailable && !total.incomplete) parent.append(element("p", "缺少逐笔用量，无法估算阶梯费用。", "error"));
     if (total.missing.length) parent.append(element("p", "请在计费设置中补充价格：" + total.missing.join("、"), "error"));
     const rates = new Set(ledger.total.map(row => config.profiles.find(p => p.model === row.model.toLowerCase()) ?? config.profiles.find(p => p.model === "*")));
     const names = [...rates].filter(Boolean).map(p => p.name + (p.model === "*" ? "（通用价）" : ""));
-    parent.append(element("p", (names.length ? names.join("、") + " · " : "") + "按当前价格估算，包含已识别的子 Agent。"));
+    parent.append(element("p", (names.length ? names.join("、") + " · " : "") + "按当前价格估算，已含子任务和安全审核。"));
+    if ([...rates].some(rate => rate?.roundPerRequest)) {
+      parent.append(element("p", "已启用逐笔舍入，分类费用按原始精度汇总，合计可能略有差异。"));
+    }
   }
 
   const panels = new WeakMap();

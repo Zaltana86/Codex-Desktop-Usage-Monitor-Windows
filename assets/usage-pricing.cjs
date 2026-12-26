@@ -25,6 +25,8 @@
       const base = prices(profile);
       if (!base) return null;
       const normalized = { name, model, ...base };
+      if (profile.roundPerRequest !== undefined && typeof profile.roundPerRequest !== "boolean") return null;
+      if (profile.roundPerRequest) normalized.roundPerRequest = true;
       if (profile.tier !== undefined) {
         const threshold = profile.tier?.threshold;
         const upper = prices(profile.tier);
@@ -64,6 +66,24 @@
   }
   const yuan = amount => Number(String(amount) + "e-12");
 
+  // Crow AI rounds the combined cost of each request to a millionth of a
+  // yuan. Keep the four category amounts exact and adjust only the total.
+  function roundingAdjustment(row, rate) {
+    const scale = prices => buckets.map(key => scaledRate(prices[key]));
+    const base = scale(rate), upper = rate.tier && scale(rate.tier);
+    const samples = row.requests === 1
+      ? [[row.input, row.cached, row.output, row.reasoning]] : row.samples;
+    let adjustment = 0n;
+    for (const [input, cached, output, reasoning] of samples) {
+      const prices = upper && input > rate.tier.threshold ? upper : base;
+      const cost = BigInt(input - cached) * prices[0] + BigInt(cached) * prices[1]
+        + BigInt(output - reasoning) * prices[2] + BigInt(reasoning) * prices[3];
+      const remainder = cost % 1000000n;
+      adjustment += remainder >= 500000n ? 1000000n - remainder : -remainder;
+    }
+    return adjustment;
+  }
+
   // Select a price for the entire request using inclusive input (cache already
   // included). Sum counts before multiplying to keep BigInt work per model.
   function upperUsage(row, threshold) {
@@ -92,6 +112,7 @@
     const missing = new Set();
     const totals = { tokens: 0, input: 0, cached: 0, output: 0, reasoning: 0, requests: 0 };
     const amounts = { input: 0n, cached: 0n, output: 0n, reasoning: 0n };
+    let adjustment = 0n;
 
     for (const row of Array.isArray(rows) ? rows : []) {
       const model = clean(row?.model).toLowerCase() || "unknown";
@@ -109,13 +130,15 @@
         missing.add(model);
         continue;
       }
+      if ((rate.tier || rate.roundPerRequest) && row.requests !== 1
+          && (!Array.isArray(row.samples) || row.samples.length !== row.requests)) {
+        if (rate.tier) totals.tierUnavailable = true;
+        if (rate.roundPerRequest) totals.roundingUnavailable = true;
+        continue;
+      }
+      if (rate.roundPerRequest) adjustment += roundingAdjustment(row, rate);
       let upper;
       if (rate.tier) {
-        // Never guess a tier from a legacy multi-request total.
-        if (row.requests !== 1 && (!Array.isArray(row.samples) || row.samples.length !== row.requests)) {
-          totals.tierUnavailable = true;
-          continue;
-        }
         const high = upperUsage(row, rate.tier.threshold);
         totals.tierRequests = (totals.tierRequests ?? 0) + (high?.requests ?? 0);
         if (high) upper = netUsage(high);
@@ -128,9 +151,9 @@
     }
 
     // Never present a partially priced conversation as a complete estimate.
-    const priced = missing.size === 0 && !totals.tierUnavailable;
+    const priced = missing.size === 0 && !totals.tierUnavailable && !totals.roundingUnavailable;
     const fees = {};
-    let sum = 0n;
+    let sum = adjustment;
     for (const key of buckets) {
       fees[key] = priced ? yuan(amounts[key]) : null;
       sum += amounts[key];
@@ -140,7 +163,7 @@
 
   registry.pricing = Object.freeze({ normalize, validate, calculate });
 
-  let { value = null, error = "", supportsTiers = false } = window.__CODEX_MONITOR_PRICING__ || {};
+  let { value = null, error = "", supportsTiers = false, supportsRounding = false } = window.__CODEX_MONITOR_PRICING__ || {};
   delete window.__CODEX_MONITOR_PRICING__;
   let pending;
   registry.pricingStore = Object.freeze({
@@ -154,6 +177,9 @@
       // A surviving fixed-price backend accepts the save but strips tier fields.
       if (!supportsTiers && settings.rules?.some(rule => rule.tier)) {
         throw new Error("当前监视器后台不支持阶梯计费。请重新运行监视器快捷方式后再保存。");
+      }
+      if (!supportsRounding && settings.rules?.some(rule => rule.roundPerRequest)) {
+        throw new Error("当前监视器后台不支持逐笔舍入。请重新运行监视器快捷方式后再保存。");
       }
       const id = window.crypto.randomUUID();
       try {

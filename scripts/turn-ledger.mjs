@@ -101,6 +101,8 @@ export function familyLedger(main, turns, outputRate) {
   const owners = new Map(numbers);
   const recent = new Map();
   const children = new Map();
+  const recentReviews = new Map();
+  const reviews = new Map();
   let unassigned = 0;
   const latest = base?.number ?? 0;
   let sessionTokens = main.ledgerIndex?.previousOutput?.tokens ?? 0;
@@ -122,7 +124,8 @@ export function familyLedger(main, turns, outputRate) {
   const currentId = turnIds[latest];
   if (currentId) sample(latest, main.samplesByTurn?.get(currentId) || []);
   return {
-    add(child, childTurns) {
+    add(child, childTurns, review = false) {
+      const byTurn = review ? recentReviews : recent;
       // A child can relay a parent id to its own children even without usage.
       for (const [id, turn] of childTurns || []) {
         const owner = numbers.get(turn.rootTurnId) ?? owners.get(turn.parentTurnId);
@@ -143,15 +146,15 @@ export function familyLedger(main, turns, outputRate) {
         }
         const end = turns?.get(turnIds[owner])?.endAt ?? Infinity;
         for (const event of batch) {
-          addRow(children, event);
+          addRow(review ? reviews : children, event);
           if (!owner || event.timestamp > end) {
             unassigned += event.tokens;
           } else if (owner > latest - 20) {
-            if (!recent.has(owner)) recent.set(owner, new Map());
-            addRow(recent.get(owner), event);
+            if (!byTurn.has(owner)) byTurn.set(owner, new Map());
+            addRow(byTurn.get(owner), event);
           }
         }
-        if (owner) {
+        if (owner && !review) {
           for (const item of child.samplesByTurn?.get(id) || []) {
             if (item.timestamp > end) continue;
             if (!samplesByOwner.has(owner)) samplesByOwner.set(owner, []);
@@ -163,20 +166,26 @@ export function familyLedger(main, turns, outputRate) {
       for (const [owner, samples] of samplesByOwner) sample(owner, samples);
     },
     finish(turnTimes) {
-      if (!base && !children.size) return null;
+      if (!base && !children.size && !reviews.size) return null;
       // Attach only the main thread's timings to a fresh history. Live clocks
       // advance even when cached token rows stay unchanged between samples.
       const history = (base?.history || []).map(({ number, rows }) => ({
         number, ...turnTimes.get(turnIds[number]),
-        rows: recent.has(number) ? [...rows, ...recent.get(number).values()] : rows,
+        rows: [...rows, ...(recent.get(number)?.values() || []), ...(recentReviews.get(number)?.values() || [])],
       }));
       const result = { ...base, history };
-      if (children.size) {
+      if (children.size || reviews.size) {
         result.number = latest;
         result.current = history[0]?.rows || [];
-        result.childTotal = [...children.values()];
-        result.childCurrent = [...(recent.get(latest)?.values() || [])];
-        result.total = [...(base?.total || []), ...result.childTotal];
+        if (children.size) {
+          result.childTotal = [...children.values()];
+          result.childCurrent = [...(recent.get(latest)?.values() || [])];
+        }
+        if (reviews.size) {
+          result.reviewTotal = [...reviews.values()];
+          result.reviewCurrent = [...(recentReviews.get(latest)?.values() || [])];
+        }
+        result.total = [...(base?.total || []), ...children.values(), ...reviews.values()];
         result.unassigned = unassigned;
       }
       if (milliseconds) result.averageSpeed = generated * 1000 / milliseconds;

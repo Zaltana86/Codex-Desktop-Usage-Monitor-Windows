@@ -61,6 +61,24 @@ test("settings reject ambiguous or invalid rates and duplicate model overrides",
 const tier = { threshold: 272000, input: "1.04", cached: "0.052", output: "3.9", reasoning: "3.9" };
 const astra = { name: "Example", model: "*", input: "0.52", cached: "0.026", output: "2.6", reasoning: "2.6", tier };
 
+test("round each combined request once, retaining exact categories and model-specific tiers", () => {
+  const rounded = { ...astra, roundPerRequest: true };
+  const pair = { model: "test", input: 2, cached: 0, output: 0, reasoning: 0, requests: 2,
+    samples: [[1, 0, 0, 0], [1, 0, 0, 0]] };
+  assert.equal(calculate([pair], [rounded]).cost, 0.000002);
+  assert.equal(calculate([pair], [rounded]).fees.input, 0.00000104);
+  assert.equal(calculate([pair], [astra]).cost, 0.00000104);
+  assert.equal(calculate([pair], [rounded, { ...astra, model: "test" }]).cost, 0.00000104);
+  assert.equal(normalize([{ ...rounded, roundPerRequest: "true" }]), null);
+  const single = { ...pair, requests: 1, input: 1, output: 1, samples: undefined };
+  assert.equal(calculate([single], [rounded]).cost, 0.000003);
+  assert.equal(calculate([{ ...single, output: 0 }], [{ ...rounded, input: "0.5" }]).cost, 0.000001);
+  const mixed = { ...pair, input: 544001, cached: 520000, output: 2000, reasoning: 600,
+    samples: [[272000, 260000, 1000, 300], [272001, 260000, 1000, 300]] };
+  assert.equal(calculate([mixed], [rounded]).cost, 0.045501);
+  assert.equal(calculate([{ ...pair, samples: undefined }], [{ ...rounded, tier: undefined }]).cost, null);
+});
+
 test("tier applies to the whole request above the inclusive input limit, including cache", () => {
   const edge = { ...usage, requests: 1, input: 272000, cached: 260000, output: 1000, reasoning: 300 };
   const above = { ...edge, input: 272001 };
